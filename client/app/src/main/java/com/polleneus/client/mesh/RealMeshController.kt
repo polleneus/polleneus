@@ -134,6 +134,7 @@ class RealMeshController(
             },
             onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
         )
+        t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
         transport = t
         t.start()
         _meshState.value = MeshState.LISTENING
@@ -166,6 +167,18 @@ class RealMeshController(
     /** MeshService's ~9-min alarm backstop lands here (V2 duty cycler dead-man kick). */
     fun dutyBackstop() {
         transport?.backstopKick()
+    }
+
+    /**
+     * DEBUG-ONLY: arm the pairing tamper hook (commit honestly, reveal a mismatched bundle) so a
+     * lab attacker phone can prove the honest peer SECURITY-ABORTS. MainActivity only calls this
+     * under a debuggable build + a private intent extra. Applied to the live transport and stored
+     * so a later-created transport inherits it.
+     */
+    @Volatile private var debugTamper = false
+    fun setDebugTamper(on: Boolean) {
+        debugTamper = on
+        transport?.debugTamperReveal = on
     }
 
     // ---------------- pairing ----------------

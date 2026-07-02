@@ -36,6 +36,14 @@ class MainActivity : ComponentActivity() {
 
         if (intent?.action == ACTION_PANIC) panicSignal.intValue++
 
+        // DEBUG-ONLY lab hook: `--ez pn_tamper true` arms the pairing tamper attacker so we can
+        // prove the honest peer security-aborts a mismatched reveal (V1 reject-path evidence).
+        // Gated on a debuggable build — a release build never reads it.
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable && intent?.getBooleanExtra("pn_tamper", false) == true) {
+            app.controller.setDebugTamper(true)
+        }
+
         setContent {
             PolleneusTheme {
                 AppShell(

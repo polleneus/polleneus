@@ -159,6 +159,19 @@ class MeshTransport(
     private var peerToken: ByteArray? = null
     private var ceremonyRunning = false
 
+    /**
+     * DEBUG-ONLY test hook (never set in a shipping path — MainActivity only reads its intent
+     * extra under BuildConfig.DEBUG). When true, this node commits HONESTLY to its bundle but
+     * REVEALS a byte-flipped copy — modelling a MITM that committed to one thing and revealed
+     * another. The honest peer's verifyCommit must then fail and SECURITY-ABORT. This is how we
+     * prove the commit-before-reveal reject path on the unified transport (owed since V1).
+     */
+    @Volatile var debugTamperReveal = false
+
+    /** The bundle to send at REVEAL: the real one, or a tampered copy under the debug hook. */
+    private fun revealBundle(): ByteArray =
+        if (debugTamperReveal) myBundle.copyOf().also { it[0] = (it[0] + 1).toByte() } else myBundle
+
     // ---- duty-cycler state (mesh-handler thread unless noted) ----
     @Volatile private var screenOn = true           // written by screenRx (main) + start() seed
     private var scanRunning = false
@@ -904,7 +917,7 @@ class MeshTransport(
                 if (msg.size != Crypto.PAIR_COMMIT_LEN) return pairFail("bad commitment")
                 pcPeerCommit = msg
                 pcStage = 1
-                pcSendMsg(g, chr, R_REVEAL, myBundle)
+                pcSendMsg(g, chr, R_REVEAL, revealBundle())   // honest bundle (tampered under debug hook)
             }
             1 -> { // got peer REVEAL — verify against its commitment BEFORE trusting the bundle
                 if (!Crypto.verifyCommit(msg, pcPeerCommit)) {
@@ -1007,7 +1020,7 @@ class MeshTransport(
                 }
                 s.peerBundle = msg
                 s.stage = 2
-                pairServerQueue(s, R_REVEAL, myBundle)
+                pairServerQueue(s, R_REVEAL, revealBundle())   // honest bundle (tampered under debug hook)
             }
             2 -> { // KC (CT was served between REVEAL and this)
                 val k = s.kPair ?: return pairFail("state error")

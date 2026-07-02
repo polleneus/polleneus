@@ -18,11 +18,18 @@ exchange a message, and the network keeps working as things degrade.
 5. **`spike/LAB.md`** (local) — the hardware lab + BLE spike: devices, build toolchain, adb, test gotchas,
    measured results.
 
-## Current state (as of 2026-06-29)
-- The **P0–P6 simulator/spec campaign is DONE** — merged to `main`, CI live (`.github/workflows/`).
-- Now in **Phase T (hardware transport):** the BLE spike validated discovery + point-to-point throughput on
-  real phones; building the **flooding mesh node**. Transport architecture was decided via an evidence-backed
-  research stop; crypto is de-risked to engineering + audit (not research-blocked).
+## Current state (as of 2026-07-02)
+- The **P0–P6 simulator/spec campaign is DONE**, and **Phase T (hardware transport) is done** — the BLE
+  flooding/relay mesh + screen-off duty cycler are validated on real phones.
+- Now in **Phase X→V (the client + pre-audit hardening):** the real Android app lives in `client/`
+  (Gradle+Compose, "Field Instrument" design system). Milestones **X1–X5 are merged**, and the pre-audit
+  **V-list is well underway** — pocket operation (V2), nearby-count decay (V8), and the **unification of
+  pairing + mesh onto one GATT service (V1, which also root-fixed the advertiser-churn V9)** are all
+  merged and hardware-verified, including the pairing ceremony's tamper-reject path. The lab fleet is
+  three real client nodes (S21U, Tab A9+, S10+).
+- **Owed before the B1 audit:** client multi-hop re-demo, a fuller MITM harness, deep-Doze soak, a couple
+  of smaller contract/UX items, and a moderated usability pass. The authoritative live status + full
+  pre-audit list lives in the local `spike/PROJECT-RUNBOOK.md` and `docs/superpowers/phase-v-prep.md`.
 - **No installable app ships before B1 (independent security audit).**
 
 ## How to work in this project

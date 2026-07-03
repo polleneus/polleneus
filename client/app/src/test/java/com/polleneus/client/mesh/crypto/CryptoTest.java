@@ -158,6 +158,77 @@ public class CryptoTest {
         assertNull(Crypto.open(bob, flipped));
     }
 
+    // ---- X-Wing draft-06 combiner (Q10) ----
+
+    private static byte[] fillBytes(int n, int b) {
+        byte[] a = new byte[n];
+        java.util.Arrays.fill(a, (byte) b);
+        return a;
+    }
+
+    @Test
+    public void combinerMatchesXWingDraft06() throws Exception {
+        // X-Wing draft-connolly-cfrg-xwing-kem-06 §5.3:
+        //   SS = SHA3-256( ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ XWingLabel ),  XWingLabel = 5c2e2f2f5e5c ("\.//^\").
+        // All X25519 values are raw 32-byte (RFC 7748); the ML-KEM ciphertext ct_M is NOT in the combiner.
+        byte[] ssM = fillBytes(32, 0x11);
+        byte[] ssX = fillBytes(32, 0x22);
+        byte[] ctX = fillBytes(32, 0x33);   // ephemeral X25519 public key (raw)
+        byte[] pkX = fillBytes(32, 0x44);   // recipient static X25519 public key (raw)
+        byte[] label = { 0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c };
+        java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA3-256", "BC");
+        d.update(ssM); d.update(ssX); d.update(ctX); d.update(pkX); d.update(label);
+        byte[] expected = d.digest();
+        assertArrayEquals("combiner must implement X-Wing draft-06 §5.3 exactly",
+                expected, Crypto.combine(ssM, ssX, ctX, pkX));
+    }
+
+    private static byte[] hex(String s) {
+        byte[] out = new byte[s.length() / 2];
+        for (int i = 0; i < out.length; i++)
+            out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+        return out;
+    }
+
+    @Test
+    public void combinerMatchesOfficialXWingKATs() throws Exception {
+        // Official X-Wing KATs (dconnolly/draft-connolly-cfrg-xwing-kem spec/test-vectors.json ==
+        // draft Appendix C; stable draft-06..10; the construction Apple CryptoKit implements).
+        // Each row is combiner-isolated: {ss_M, ss_X, ct_X, pk_X} -> official X-Wing shared secret.
+        String[][] kats = {
+            { "7631eaf24bcc7ba2d1656d8f53778f8caa5f1ce33180e8ab405b9247eab76dfc",
+              "1e53cb26910141b4a09b0664deb8ec55376bcdbdfe2bfc8277883939a76d6131",
+              "e56f17576740ce2a32fc5145030145cfb97e63e0e41d354274a079d3e6fb2e15",
+              "859edb06eff389b27dce59844570216223593d4ba32d9abac8cd049040ef6534",
+              "d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384" },
+            { "9177e31fee338e5fd415e210c1be872eca3d1e903feae6af84219d380fb8c5cf",
+              "20186d4893a532728e4b680920defab6f98fb8e2281cd66c70c3162b149d8258",
+              "c91bdf6e0e03200693c9651e469aee6f91c98bea4127ae66312f4ae3ea155b67",
+              "9f7ed34bcbb48fd4c562a576549f85b528c953926d96ea8a160b8843f1c89c62",
+              "f2e86241c64d60f6649fbc6c5b7d17180b780a3f34355e64a85749949c45f150" },
+            { "b0fed41fbda2f75581406ce86c3ab89cc403fe081165001a5aff5d175a46d626",
+              "9abf1e2692957defb8b66c0aae9fc4e28bba311c05a75a271d6ce209b5ed265f",
+              "fa64de6b6e1c3c8e03db5971a445992227c825590688d203523f527161137334",
+              "d31ae3cbc1c013747dfee80fb35b5299f555dcc2b787ea4f6f16ffdf66952461",
+              "953f7f4e8c5b5049bdc771d1dffada0dd961477d1a2ae0988baa7ea6898d893f" },
+        };
+        for (String[] v : kats) {
+            assertArrayEquals("combine() must reproduce the official X-Wing shared secret",
+                    hex(v[4]), Crypto.combine(hex(v[0]), hex(v[1]), hex(v[2]), hex(v[3])));
+        }
+    }
+
+    @Test
+    public void envelopeCarriesRaw32EphemeralNotSpki() {
+        // X-Wing draft-06: ct_X is a raw 32-byte X25519 key on the wire, not the 44B SPKI encoding.
+        assertEquals("envelope ephemeral is raw 32B", 32, Crypto.EPHX_PUB_LEN);
+        assertEquals("header = mlkem_ct(1088)+ephX(32)+commit(32)+nonce(12)", 1164, Crypto.HEADER_LEN);
+        byte[] sealed = Crypto.seal(bob.mlkemPubEnc(), bob.x25519PubEnc(), new byte[0]);
+        assertEquals("sealed empty-plaintext blob = header + 16B Poly1305 tag",
+                Crypto.HEADER_LEN + 16, sealed.length);
+        assertArrayEquals("still round-trips with the raw encoding", new byte[0], Crypto.open(bob, sealed));
+    }
+
     // ---- TTL header ----
 
     @Test

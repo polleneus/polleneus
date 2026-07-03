@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Everything a phone holds — messages for it AND relayed-blind blobs for others — lives here.
  */
-class MeshStore {
+class MeshStore(private val rnd: java.util.Random = java.util.Random()) {
     companion object {
         const val ID_LEN = 32
         const val MAX_BLOBS = 2000
@@ -30,23 +30,27 @@ class MeshStore {
             ByteArray(s.length / 2) { ((s[it * 2].digitToInt(16) shl 4) or s[it * 2 + 1].digitToInt(16)).toByte() }
     }
 
-    private data class Entry(val wire: ByteArray, val expiryAt: Long, val addedAt: Long)
+    private data class Entry(val wire: ByteArray, val expiryAt: Long, val creationMs: Long)
 
     private val lock = Any()
-    private val map = LinkedHashMap<String, Entry>()  // insertion-ordered → oldest-first eviction
+    private val map = HashMap<String, Entry>()  // eviction is by creation age, not insertion order
     private val expiredSeen = ConcurrentHashMap<String, Long>()  // recently-expired ids (don't re-accept)
     private var bytes = 0L
-    private var seq = 0L
 
     val count: Int get() = synchronized(lock) { map.size }
 
-    /** Add a wire blob under its content-address id. Returns true if fresh (not a dup / not expired). */
+    /**
+     * Add a wire blob under its content-address id. Buffer contract (soup-sim §5):
+     * accept-then-evict-to-fit — the incoming blob competes on age like everything held, so a
+     * forged-old arrival into a full buffer evicts ITSELF. Returns true iff the blob is fresh
+     * AND survived. Policy inputs: {creationMs, size} only — never authorship (invariant lint).
+     */
     fun add(id: String, wire: ByteArray, expiryAt: Long): Boolean = synchronized(lock) {
         if (map.containsKey(id)) return false
-        enforceBudget(wire.size)
-        map[id] = Entry(wire, expiryAt, seq++)
+        map[id] = Entry(wire, expiryAt, Crypto.ttlCreationMs(wire))
         bytes += wire.size
-        true
+        evictToFit()
+        map.containsKey(id)
     }
 
     fun get(id: String): ByteArray? = synchronized(lock) { map[id]?.wire }
@@ -55,7 +59,7 @@ class MeshStore {
 
     fun wasExpired(id: String): Boolean = expiredSeen.containsKey(id)
 
-    fun rememberExpired(id: String) { expiredSeen[id] = nowSeq() }
+    fun rememberExpired(id: String) { expiredSeen[id] = 0 }
 
     /** All live ids, for the OFFER inventory. */
     fun inventory(): List<ByteArray> = synchronized(lock) { map.keys.map { unhex(it) } }
@@ -69,15 +73,21 @@ class MeshStore {
 
     fun wipe() = synchronized(lock) { map.clear(); expiredSeen.clear(); bytes = 0 }
 
-    private fun enforceBudget(incoming: Int) {
-        // evict oldest until within both caps (linked-hash iteration order = oldest first)
-        while ((map.size + 1 > MAX_BLOBS || bytes + incoming > MAX_BYTES) && map.isNotEmpty()) {
-            val oldest = map.keys.first()
-            map.remove(oldest)?.let { bytes -= it.wire.size }
+    /**
+     * V7 (parent §9.5): victim = a uniformly-random member of the OLDEST-BY-CREATION cohort
+     * (randomized tie-break, retain younger) — never closest-to-TTL. O(n) scan per eviction is
+     * fine at MAX_BLOBS=2000; a flood pays O(n) per arriving blob it bounces.
+     */
+    private fun evictToFit() {
+        while (map.size > MAX_BLOBS || bytes > MAX_BYTES) {
+            var oldest = Long.MAX_VALUE
+            map.values.forEach { if (it.creationMs < oldest) oldest = it.creationMs }
+            val cohort = map.entries.filter { it.value.creationMs == oldest }.map { it.key }
+            val victim = cohort[rnd.nextInt(cohort.size)]
+            map.remove(victim)?.let { bytes -= it.wire.size }
+            expiredSeen[victim] = 0   // no-resurrection: an evicted id is not re-accepted
         }
     }
-
-    private fun nowSeq() = seq
 }
 
 /**

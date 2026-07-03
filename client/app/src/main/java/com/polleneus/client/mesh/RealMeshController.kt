@@ -334,7 +334,11 @@ class RealMeshController(
         val wire = Crypto.withTtlHeader(creationMs, ttlMs, bodyWire)
         val id = MeshStore.hex(MeshStore.sha256(wire))
 
-        meshStore.add(id, wire, creationMs + ttl.toMillis())
+        if (!meshStore.add(id, wire, creationMs + ttl.toMillis())) {
+            // Accept-then-evict bounced our own release: the buffer is full of younger traffic.
+            // Honest refusal beats claiming "Released" for a blob no radio will ever see.
+            return ReleaseResult.Refused("the mesh buffer is full — try again in a moment")
+        }
         openedIds.add(id)   // I authored it; it is not a relayed-blind carry
         refreshCounts()
         transport?.kick()
@@ -350,7 +354,7 @@ class RealMeshController(
         val expiry = validateWire(id, wire, now) ?: run {
             meshStore.rememberExpired(idHex); return false
         }
-        if (!meshStore.add(idHex, wire, expiry)) return false   // dup
+        if (!meshStore.add(idHex, wire, expiry)) return false   // dup or evicted-on-arrival (too old for a full buffer)
 
         // strip TTL header, split the outer tag, trial-open
         val bodyW = wire.copyOfRange(Crypto.TTL_HDR_LEN, wire.size)

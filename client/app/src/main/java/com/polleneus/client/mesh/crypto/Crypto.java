@@ -33,16 +33,16 @@ import java.util.Arrays;
  *
  * This is the VALIDATED on-device crypto from {@code cryptotest/MainActivity.java} (Phase C / C3,
  * BouncyCastle 1.79 JCA) lifted verbatim into a reusable sealing API:
- *   X-Wing hybrid KEM = ML-KEM-768 (PQ) + X25519 (classical), combined SHA3-256("polleneus-xwing-v0"
- *   ‖ ssM ‖ ssX ‖ ctM ‖ ephX_pub), then a key-committing AEAD = ChaCha20-Poly1305 with a SHA-256
- *   key-commitment as the AAD (Hash-then-Encrypt; the commitment binds the key so a wrong key is rejected).
+ *   Standard X-Wing hybrid KEM (draft-connolly-cfrg-xwing-kem-06) = ML-KEM-768 (PQ) + X25519 (classical),
+ *   SS = SHA3-256(ssM ‖ ssX ‖ ct_X ‖ pk_X ‖ "\.//^\"), then a key-committing AEAD = ChaCha20-Poly1305 with
+ *   a SHA-256 key-commitment as the AAD (Hash-then-Encrypt; the commitment binds the key so a wrong key is rejected).
  *
  * PURE JAVA: no Android imports — so it compiles for Android AND can be unit-tested on a plain JVM
  * with only bcprov-jdk18on-1.79.jar on the classpath. The mesh layer (MeshService) does the logging.
  *
  * SEALED BLOB WIRE FORMAT (big bytes first, no length fields — every field but the AEAD ciphertext is fixed):
- *   mlkem_ct(1088) ‖ ephX25519_pub(44) ‖ commit(32) ‖ nonce(12) ‖ aead_ct(plaintext+16 tag)
- *   => fixed overhead = 1176 header + 16 Poly1305 tag = 1192 B + payload  (matches LAB §8d/§8c).
+ *   mlkem_ct(1088) ‖ ephX25519_pub(32 raw) ‖ commit(32) ‖ nonce(12) ‖ aead_ct(plaintext+16 tag)
+ *   => fixed overhead = 1164 header + 16 Poly1305 tag = 1180 B + payload.
  */
 public final class Crypto {
 
@@ -50,11 +50,11 @@ public final class Crypto {
 
     // ---- sealed-blob fixed field sizes (ML-KEM-768 + X25519, BC encodings) ----
     public static final int MLKEM_CT_LEN = 1088; // ML-KEM-768 ciphertext
-    public static final int EPHX_PUB_LEN = 44;   // X25519 SubjectPublicKeyInfo (12B hdr + 32B key)
+    public static final int EPHX_PUB_LEN = 32;   // envelope ephemeral X25519: RAW 32B (X-Wing draft-06 ct_X)
     public static final int COMMIT_LEN   = 32;   // SHA-256 key commitment
     public static final int NONCE_LEN    = 12;   // ChaCha20-Poly1305 nonce
     /** Bytes preceding the AEAD ciphertext; a valid sealed blob is at least this long (+16B tag). */
-    public static final int HEADER_LEN   = MLKEM_CT_LEN + EPHX_PUB_LEN + COMMIT_LEN + NONCE_LEN; // 1176
+    public static final int HEADER_LEN   = MLKEM_CT_LEN + EPHX_PUB_LEN + COMMIT_LEN + NONCE_LEN; // 1164
 
     // H3: the world-known fixed-recipient test seed (RECIPIENT_SEED) and the deterministic recipient identity
     // it derived have been REMOVED. There is no default/world-known recipient key; the sender fails closed when
@@ -95,8 +95,9 @@ public final class Crypto {
     // ============================================================= Phase X / PAIRING: identity persistence,
     //                                                              contact ids, pairing bundles, SAS.
 
-    /** X25519 SubjectPublicKeyInfo length (12B hdr + 32B key) — same as {@link #EPHX_PUB_LEN}. */
-    public static final int X25519_PUB_LEN = EPHX_PUB_LEN; // 44
+    /** Pairing-BUNDLE X25519 public-key length: X25519 SubjectPublicKeyInfo (12B DER hdr + 32B key).
+     *  Distinct from {@link #EPHX_PUB_LEN}: the bundle carries SPKI (Q21/Q22), the envelope carries raw. */
+    public static final int X25519_PUB_LEN = 44;
 
     /**
      * Serialize an Identity to a self-describing byte[] so it can be persisted and reloaded across restarts:
@@ -602,8 +603,8 @@ public final class Crypto {
     // ============================================================= seal / open
 
     /**
-     * Seal {@code plaintext} to a recipient's public keys. Returns the sealed blob:
-     * {@code mlkem_ct(1088) ‖ ephX25519_pub(44) ‖ commit(32) ‖ nonce(12) ‖ aead_ct}.
+     * Seal {@code plaintext} to a recipient's public keys with standard X-Wing (draft-06). Returns the blob:
+     * {@code mlkem_ct(1088) ‖ ephX25519_pub(32 raw) ‖ commit(32) ‖ nonce(12) ‖ aead_ct}.
      */
     public static byte[] seal(byte[] recipMlkemPubEncoded, byte[] recipX25519PubEncoded, byte[] plaintext) {
         try {
@@ -612,6 +613,7 @@ public final class Crypto {
                     .generatePublic(new X509EncodedKeySpec(recipMlkemPubEncoded));
             PublicKey recipX25519Pub = KeyFactory.getInstance("X25519", "BC")
                     .generatePublic(new X509EncodedKeySpec(recipX25519PubEncoded));
+            byte[] recipX25519Raw = x25519Raw(recipX25519PubEncoded);   // pk_X for the X-Wing combiner
 
             // ML-KEM-768 encapsulate to the recipient.
             KeyGenerator enc = KeyGenerator.getInstance("ML-KEM", "BC");
@@ -620,12 +622,12 @@ public final class Crypto {
             byte[] ssM = encOut.getEncoded();
             byte[] ctM = encOut.getEncapsulation();          // 1088
 
-            // Ephemeral X25519 -> ECDH with the recipient's static X25519 public key.
+            // Ephemeral X25519 -> ECDH with the recipient's static X25519 public key (ephemeral-static).
             KeyPair ephX = KeyPairGenerator.getInstance("X25519", "BC").generateKeyPair();
-            byte[] ephPub = ephX.getPublic().getEncoded();   // 44
+            byte[] ephPubRaw = x25519Raw(ephX.getPublic().getEncoded());   // ct_X, raw 32B
             byte[] ssX = ecdh(ephX.getPrivate(), recipX25519Pub);
 
-            byte[] K = combine(ssM, ssX, ctM, ephPub);
+            byte[] K = combine(ssM, ssX, ephPubRaw, recipX25519Raw);   // standard X-Wing draft-06
 
             byte[] commit = MessageDigest.getInstance("SHA-256").digest(concat("commit".getBytes(UTF8), K));
             byte[] nonce = new byte[NONCE_LEN];
@@ -635,15 +637,15 @@ public final class Crypto {
             c.updateAAD(commit);
             byte[] aeadCt = c.doFinal(plaintext == null ? new byte[0] : plaintext);
 
-            if (ctM.length != MLKEM_CT_LEN || ephPub.length != EPHX_PUB_LEN) {
+            if (ctM.length != MLKEM_CT_LEN || ephPubRaw.length != EPHX_PUB_LEN) {
                 throw new IllegalStateException("unexpected field size ctM=" + ctM.length
-                        + " ephPub=" + ephPub.length);
+                        + " ephPub=" + ephPubRaw.length);
             }
 
             byte[] blob = new byte[HEADER_LEN + aeadCt.length];
             int o = 0;
-            System.arraycopy(ctM,    0, blob, o, MLKEM_CT_LEN); o += MLKEM_CT_LEN;
-            System.arraycopy(ephPub, 0, blob, o, EPHX_PUB_LEN); o += EPHX_PUB_LEN;
+            System.arraycopy(ctM,       0, blob, o, MLKEM_CT_LEN); o += MLKEM_CT_LEN;
+            System.arraycopy(ephPubRaw, 0, blob, o, EPHX_PUB_LEN); o += EPHX_PUB_LEN;
             System.arraycopy(commit, 0, blob, o, COMMIT_LEN);   o += COMMIT_LEN;
             System.arraycopy(nonce,  0, blob, o, NONCE_LEN);    o += NONCE_LEN;
             System.arraycopy(aeadCt, 0, blob, o, aeadCt.length);
@@ -662,23 +664,24 @@ public final class Crypto {
             init();
             if (me == null || sealed == null || sealed.length < HEADER_LEN) return null;
             int o = 0;
-            byte[] ctM    = Arrays.copyOfRange(sealed, o, o + MLKEM_CT_LEN); o += MLKEM_CT_LEN;
-            byte[] ephPub = Arrays.copyOfRange(sealed, o, o + EPHX_PUB_LEN); o += EPHX_PUB_LEN;
-            byte[] commit = Arrays.copyOfRange(sealed, o, o + COMMIT_LEN);   o += COMMIT_LEN;
-            byte[] nonce  = Arrays.copyOfRange(sealed, o, o + NONCE_LEN);    o += NONCE_LEN;
-            byte[] aeadCt = Arrays.copyOfRange(sealed, o, sealed.length);
+            byte[] ctM       = Arrays.copyOfRange(sealed, o, o + MLKEM_CT_LEN); o += MLKEM_CT_LEN;
+            byte[] ephPubRaw = Arrays.copyOfRange(sealed, o, o + EPHX_PUB_LEN); o += EPHX_PUB_LEN;
+            byte[] commit    = Arrays.copyOfRange(sealed, o, o + COMMIT_LEN);   o += COMMIT_LEN;
+            byte[] nonce     = Arrays.copyOfRange(sealed, o, o + NONCE_LEN);    o += NONCE_LEN;
+            byte[] aeadCt    = Arrays.copyOfRange(sealed, o, sealed.length);
 
             // ML-KEM-768 decapsulate (wrong private key -> implicit-rejection garbage ss, no exception).
             KeyGenerator dec = KeyGenerator.getInstance("ML-KEM", "BC");
             dec.init(new KEMExtractSpec(me.mlkemPriv(), ctM, "Secret"));
             byte[] ssM = ((SecretKeyWithEncapsulation) dec.generateKey()).getEncoded();
 
-            // X25519 ECDH against the embedded ephemeral public key.
+            // X25519 ECDH against the embedded ephemeral public key (rebuild its SPKI from the raw 32B).
             PublicKey ephX = KeyFactory.getInstance("X25519", "BC")
-                    .generatePublic(new X509EncodedKeySpec(ephPub));
+                    .generatePublic(new X509EncodedKeySpec(x25519Spki(ephPubRaw)));
             byte[] ssX = ecdh(me.x25519Priv(), ephX);
 
-            byte[] K = combine(ssM, ssX, ctM, ephPub);
+            // pk_X = MY static X25519 public key (the recipient key the sender encapsulated to).
+            byte[] K = combine(ssM, ssX, ephPubRaw, x25519Raw(me.x25519PubEnc()));
 
             byte[] expect = MessageDigest.getInstance("SHA-256").digest(concat("commit".getBytes(UTF8), K));
             if (!MessageDigest.isEqual(commit, expect)) return null;   // not for me (or tampered)
@@ -699,12 +702,33 @@ public final class Crypto {
         ka.init(p); ka.doPhase(pub, true); return ka.generateSecret();
     }
 
-    static byte[] combine(byte[] ssM, byte[] ssX, byte[] ctM, byte[] ephPub) throws Exception {
+    /** X-Wing label (draft-06 §5.3): the 6 bytes "\.//^\", appended at the END of the combiner preimage. */
+    private static final byte[] XWING_LABEL = { 0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c };
+
+    /**
+     * Standard X-Wing shared-secret combiner (draft-connolly-cfrg-xwing-kem-06 §5.3):
+     *   SS = SHA3-256( ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ XWingLabel )
+     * where ss_M = ML-KEM-768 shared secret, ss_X = X25519 shared secret, ct_X = the ephemeral X25519
+     * public key, pk_X = the recipient's static X25519 public key — all X25519 values RAW 32B (RFC 7748).
+     * The ML-KEM ciphertext ct_M is deliberately NOT mixed in (ML-KEM's FO transform makes it
+     * ciphertext-collision-resistant; draft §6). Byte-identical draft-04→draft-10; matches Apple
+     * CryptoKit's XWingMLKEM768X25519.
+     */
+    static byte[] combine(byte[] ssM, byte[] ssX, byte[] ctXraw, byte[] pkXraw) throws Exception {
         MessageDigest d = MessageDigest.getInstance("SHA3-256", "BC");
-        d.update("polleneus-xwing-v0".getBytes(UTF8));
-        d.update(ssM); d.update(ssX); d.update(ctM); d.update(ephPub);
+        d.update(ssM); d.update(ssX); d.update(ctXraw); d.update(pkXraw); d.update(XWING_LABEL);
         return d.digest();
     }
+
+    /** Fixed 12-byte DER SubjectPublicKeyInfo prefix for an X25519 public key (RFC 8410 OID 1.3.101.110). */
+    private static final byte[] X25519_SPKI_PREFIX = {
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00 };
+
+    /** 44B X25519 SPKI -> raw 32B u-coordinate (RFC 7748) = the trailing 32 bytes. */
+    static byte[] x25519Raw(byte[] spki) { return Arrays.copyOfRange(spki, spki.length - 32, spki.length); }
+
+    /** raw 32B X25519 u-coordinate -> 44B SPKI, for JCA import (prepends the fixed DER header). */
+    static byte[] x25519Spki(byte[] raw32) { return concat(X25519_SPKI_PREFIX, raw32); }
 
     static byte[] concat(byte[] a, byte[] b) {
         byte[] r = Arrays.copyOf(a, a.length + b.length);

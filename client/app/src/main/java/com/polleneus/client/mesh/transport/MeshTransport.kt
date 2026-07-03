@@ -101,13 +101,32 @@ class MeshTransport(
         private const val ID_LEN = MeshStore.ID_LEN            // 32
         private const val DATA_HDR = ID_LEN + 4 + 4           // id ‖ totalLen ‖ offset
         private const val CHUNK = 180
-        private const val MTU = 517
+        private const val MTU = 517                           // what the central REQUESTS (spec §6 SHOULD)
+        /** Wire-spec §6 floor: a 220-B DATA frame travels as one ATT write, so a usable link needs
+         *  a negotiated MTU ≥ 223. A link granting less is unusable — disconnect, don't misparse. */
+        private const val MIN_USABLE_MTU = DATA_HDR + CHUNK + 3
         private const val CONNECT_COOLDOWN_MS = 8_000L        // don't re-flood the same peer too fast
+        /** A peer whose link won't negotiate up to [MIN_USABLE_MTU] can't be reconciled with; back off
+         *  hard so we don't reconnect-hammer it every scan window (and this cooldown is NOT cleared by
+         *  new local content — a small MTU won't change just because we have something to send). */
+        private const val MTU_UNUSABLE_COOLDOWN_MS = 10 * 60_000L
+
+        /** OFFER sizing (spec §6): the single headerless OFFER write MUST fit the NEGOTIATED MTU
+         *  (payload ≤ mtu − 3) — previously sized against the requested 517 regardless of grant. */
+        internal fun offerCapIds(ids: List<ByteArray>, mtu: Int): ByteArray {
+            val max = (mtu - 3) / ID_LEN
+            val take = ids.take(maxOf(0, max))
+            val out = ByteArray(take.size * ID_LEN)
+            take.forEachIndexed { i, id -> System.arraycopy(id, 0, out, i * ID_LEN, ID_LEN) }
+            return out
+        }
 
         // ---- pairing ceremony framing (moved verbatim from PairingManager) ----
         private const val PAIR_TOKEN_LEN = 8
         private const val PAIR_HDR = 9                        // [round:1][totalLen:4][offset:4]
         private const val PAIR_CHUNK = 180
+        /** A pairing frame is ≤ 189 B (9-B header + 180-B chunk); it needs MTU ≥ 192 to ride one write. */
+        private const val MIN_PAIR_MTU = PAIR_HDR + PAIR_CHUNK + 3
         private const val PAIR_MAX_MSG = 8 * 1024
         private const val CEREMONY_TIMEOUT_MS = 45_000L
         private const val R_COMMIT = 1
@@ -146,6 +165,7 @@ class MeshTransport(
     private var running = false
     private var server: BluetoothGattServer? = null
     private val peersSeen = ConcurrentHashMap<String, Long>()   // addr -> last connect attempt
+    private val mtuUnusable = ConcurrentHashMap<String, Long>() // addr -> time we last saw an unusable MTU
     // V1: one gate for the single central GATT client — true during a flood OR a ceremony, so the
     // two never contend. (Was `flooding`; the ceremony sets it via `ceremonyRunning`.)
     private var centralBusy = false
@@ -259,7 +279,7 @@ class MeshTransport(
         server = null
         // V1: clear pairing state too (the whole transport is going down)
         pairMode = false; ceremonyRunning = false; peerDevice = null; peerToken = null; serverState = null
-        peersSeen.clear(); sightings.clear(); onPeers(0)
+        peersSeen.clear(); mtuUnusable.clear(); sightings.clear(); onPeers(0)
         Log.i(TAG, "mesh transport OFF")
     }
 
@@ -584,6 +604,11 @@ class MeshTransport(
 
         // mesh flood path
         if (centralBusy) return   // a flood OR a ceremony already owns the one central client
+        val unusableAt = mtuUnusable[addr]
+        if (unusableAt != null) {
+            if (now - unusableAt < MTU_UNUSABLE_COOLDOWN_MS) return   // recently un-negotiable — skip
+            mtuUnusable.remove(addr)                                  // penalty served; try once more
+        }
         val last = peersSeen[addr] ?: 0
         if (now - last < CONNECT_COOLDOWN_MS) return
         peersSeen[addr] = now
@@ -609,14 +634,31 @@ class MeshTransport(
     private var sendIndex = 0
     private var sendOffset = 0
 
+    /** The MTU the OS actually granted for the current central link (set in onMtuChanged before
+     *  any transfer starts — service discovery only proceeds from there). */
+    private var grantedMtu = 23
+
     private val centralCb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             handler.post {
-                if (newState == BluetoothProfile.STATE_CONNECTED) g.requestMtu(MTU)
+                if (newState == BluetoothProfile.STATE_CONNECTED) { grantedMtu = 23; g.requestMtu(MTU) }
                 else if (newState == BluetoothProfile.STATE_DISCONNECTED) endFlood(false)
             }
         }
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { handler.post { g.discoverServices() } }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            handler.post {
+                grantedMtu = if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23
+                if (grantedMtu < MIN_USABLE_MTU) {   // spec §6 floor: no sub-frame splitting exists
+                    Log.w(TAG, "granted MTU $grantedMtu < $MIN_USABLE_MTU — link unusable, backing off")
+                    centralGatt?.device?.address?.let {
+                        mtuUnusable[it] = android.os.SystemClock.elapsedRealtime()
+                    }
+                    endFlood(false)
+                    return@post
+                }
+                g.discoverServices()
+            }
+        }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             handler.post {
                 val svc = g.getService(SVC) ?: return@post endFlood(false)
@@ -624,8 +666,8 @@ class MeshTransport(
                 cRequest = svc.getCharacteristic(CHR_REQUEST)
                 cData = svc.getCharacteristic(CHR_DATA)
                 if (cOffer == null || cRequest == null || cData == null) return@post endFlood(false)
-                // Step 1: OFFER our inventory
-                val inv = concatIds(store.inventory())
+                // Step 1: OFFER our inventory — sized to the GRANTED MTU (spec §6)
+                val inv = offerCapIds(store.inventory(), grantedMtu)
                 cOffer!!.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 @Suppress("DEPRECATION") run { cOffer!!.value = inv; g.writeCharacteristic(cOffer) }
             }
@@ -676,9 +718,7 @@ class MeshTransport(
     // ---------------- GATT server (peripheral) ----------------
 
     private val wantedByPeer = ConcurrentHashMap<String, ByteArray>()
-    private val reasm = ConcurrentHashMap<String, ReasmBuf>()
-
-    private class ReasmBuf(val total: Int) { val buf = ByteArray(total); var got = 0 }
+    private val reasm = Reassembler(Crypto.WIRE_LEN)   // §11 bounds live in Reassembler (unit-tested)
 
     private fun startServer() {
         val s = btMgr.openGattServer(app, serverCb) ?: return
@@ -699,18 +739,37 @@ class MeshTransport(
 
     private val serverCb = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(d: BluetoothDevice, status: Int, newState: Int) {
-            handler.post { onPairServerConnection(d, newState) }   // V1: ceremony responder lifecycle
+            handler.post {
+                onPairServerConnection(d, newState)   // V1: ceremony responder lifecycle
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    reasm.onDisconnect(d.address)     // §11: drop incomplete reassembly state
+                    wantedByPeer.remove(d.address)    // and the per-peer want list (was never evicted)
+                }
+            }
         }
         override fun onCharacteristicWriteRequest(
             d: BluetoothDevice, reqId: Int, chr: BluetoothGattCharacteristic,
             prep: Boolean, respond: Boolean, offset: Int, value: ByteArray,
         ) {
             handler.post {
+                if (prep) {
+                    // Prepared/long writes are NOT supported (spec §6: a conformant central sizes
+                    // its writes to the negotiated MTU, so they never occur). Fail loudly rather
+                    // than misparse each fragment as a whole frame.
+                    if (respond) server?.sendResponse(d, reqId,
+                        BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, offset, null)
+                    return@post
+                }
                 when (chr.uuid) {
                     CHR_OFFER -> {
                         val offered = parseIds(value)
                         val want = offered.filter { !store.has(MeshStore.hex(it)) && !store.wasExpired(MeshStore.hex(it)) }
-                        wantedByPeer[d.address] = concatIds(want)
+                        // want ⊆ offered; a single unprepared OFFER write holds ≤ 16 ids (one ATT
+                        // payload), and prepared/long writes are rejected above — so the MTU cap here
+                        // never truncates a real want-set. (If that rejection were ever relaxed, an
+                        // OFFER could exceed 16 ids and this cap would silently drop wants.) The
+                        // REQUEST read serves the list via offset continuation regardless.
+                        wantedByPeer[d.address] = offerCapIds(want, MTU)
                         Log.i(TAG, "OFFER from ${d.address} offered=${offered.size} want=${want.size}")
                         if (respond) server?.sendResponse(d, reqId, BluetoothGatt.GATT_SUCCESS, offset, null)
                     }
@@ -745,36 +804,18 @@ class MeshTransport(
 
     private fun handleDataChunk(addr: String, frame: ByteArray) {
         if (frame.size < DATA_HDR) return
-        val id = frame.copyOfRange(0, ID_LEN)
+        val idHex = MeshStore.hex(frame.copyOfRange(0, ID_LEN))
         val total = getInt(frame, ID_LEN)
         val off = getInt(frame, ID_LEN + 4)
         val chunk = frame.copyOfRange(DATA_HDR, frame.size)
-        if (total < 0 || total > 8 * 1024 * 1024 || off < 0 || off + chunk.size > total) return
-        val key = "$addr:${MeshStore.hex(id)}"
-        val r = reasm.getOrPut(key) { ReasmBuf(total) }
-        if (r.total != total) { reasm[key] = ReasmBuf(total) }
-        val rb = reasm[key]!!
-        System.arraycopy(chunk, 0, rb.buf, off, chunk.size)
-        rb.got = maxOf(rb.got, off + chunk.size)
-        if (rb.got >= rb.total) {
-            reasm.remove(key)
-            onBlob(MeshStore.hex(id), rb.buf)   // controller validates + stores + trial-opens
-        }
+        val blob = reasm.feed(addr, idHex, total, off, chunk) ?: return
+        onBlob(idHex, blob)   // controller validates + stores + trial-opens
     }
 
     // ---------------- id framing ----------------
 
     private fun parseIds(v: ByteArray): List<ByteArray> =
         (0 until v.size / ID_LEN).map { v.copyOfRange(it * ID_LEN, it * ID_LEN + ID_LEN) }
-
-    private fun concatIds(ids: List<ByteArray>): ByteArray {
-        // cap the inventory to what fits one ATT payload (MTU-3), oldest-safe: the spike truncates too
-        val max = (MTU - 3) / ID_LEN
-        val take = ids.take(max)
-        val out = ByteArray(take.size * ID_LEN)
-        take.forEachIndexed { i, id -> System.arraycopy(id, 0, out, i * ID_LEN, ID_LEN) }
-        return out
-    }
 
     private fun putInt(b: ByteArray, o: Int, v: Int) {
         b[o] = (v ushr 24).toByte(); b[o + 1] = (v ushr 16).toByte()
@@ -899,7 +940,17 @@ class MeshTransport(
                 else if (newState == BluetoothProfile.STATE_DISCONNECTED && ceremonyRunning) pairFail("connection lost")
             }
         }
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { handler.post { g.discoverServices() } }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            handler.post {
+                val granted = if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23
+                if (granted < MIN_PAIR_MTU) {   // a 189-B ceremony frame can't ride one write below this
+                    Log.w(TAG, "pair link MTU $granted < $MIN_PAIR_MTU — cannot pair on this link")
+                    pairFail("weak connection — move the phones closer and retry")
+                    return@post
+                }
+                g.discoverServices()
+            }
+        }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             handler.post {
                 val chr = g.getService(SVC)?.getCharacteristic(CHR_PAIR)

@@ -23,3 +23,6 @@ client/local.properties
 
 # Kotlin compiler session files (build-time artifact)
 client/.kotlin/
+
+# macOS Finder metadata (the iOS-team dev machine is a Mac; these appear everywhere and are never content)
+.DS_Store

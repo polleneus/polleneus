@@ -4,38 +4,33 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * V4: the responder's single pairing slot must never wedge shut. A COMMIT rebinding is allowed
- * from the same address (peer restarted), from anyone when no ceremony is actively running
- * (stale slot), and in the stage-3 tail (KC queued, final read lost — the V-list bug). A
- * DIFFERENT address must NOT preempt a live mid-ceremony slot (MITM-hijack guard).
+ * V4: the responder's single pairing slot must never wedge shut, but a LIVE ceremony must never be
+ * disrupted by a COMMIT — not from a third device (a stage-3-tail preemption would abort a verified
+ * pairing before it persists) and not from the bound peer (a stray/spoofed COMMIT would tear the
+ * ceremony down). So a COMMIT rebinds ONLY when no ceremony is actively running (a free slot, or a
+ * stalled one already cleared by the ceremony timeout). A completed ceremony nulls serverState, so
+ * re-pair after success never reaches the arbiter at all.
  */
 class PairSlotTest {
     private val COMMIT = 1   // frameRound == commitRound in these tests
     private val OTHER = 9
 
-    @Test fun `stage3 wedged slot accepts a re-pair COMMIT — the V-list bug`() =
+    @Test fun `a COMMIT into a free (non-running) slot binds fresh`() =
         assertEquals(SlotAction.BIND_FRESH,
-            pairSlotAction("AA", stage = 3, ceremonyRunning = true, writerAddr = "AA", frameRound = COMMIT, commitRound = COMMIT))
+            pairSlotAction("AA", ceremonyRunning = false, writerAddr = "AA", frameRound = COMMIT, commitRound = COMMIT))
 
-    @Test fun `stage3 slot accepts a COMMIT even from a rotated address`() =
-        assertEquals(SlotAction.BIND_FRESH,
-            pairSlotAction("AA", 3, true, "BB", COMMIT, COMMIT))
+    @Test fun `a stale slot accepts a re-pair COMMIT from any address once the timeout cleared the wedge`() =
+        assertEquals(SlotAction.BIND_FRESH, pairSlotAction("AA", false, "BB", COMMIT, COMMIT))
 
-    @Test fun `same address may always restart with a COMMIT`() =
-        assertEquals(SlotAction.BIND_FRESH, pairSlotAction("AA", 1, true, "AA", COMMIT, COMMIT))
+    @Test fun `a third device must NOT preempt a live ceremony with a COMMIT — the security fix`() =
+        assertEquals(SlotAction.IGNORE, pairSlotAction("AA", true, "BB", COMMIT, COMMIT))
 
-    @Test fun `different address must not hijack a live ceremony`() =
-        assertEquals(SlotAction.IGNORE, pairSlotAction("AA", 1, true, "BB", COMMIT, COMMIT))
+    @Test fun `a COMMIT from the bound peer during a live ceremony must NOT tear it down`() =
+        assertEquals(SlotAction.IGNORE, pairSlotAction("AA", true, "AA", COMMIT, COMMIT))
 
-    @Test fun `different address may claim a stale slot`() =
-        assertEquals(SlotAction.BIND_FRESH, pairSlotAction("AA", 1, false, "BB", COMMIT, COMMIT))
-
-    @Test fun `dead partial hold (stage 0) never blocks a newcomer`() =
-        assertEquals(SlotAction.BIND_FRESH, pairSlotAction("AA", 0, false, "BB", COMMIT, COMMIT))
-
-    @Test fun `mid-ceremony frames from the bound address deliver`() =
-        assertEquals(SlotAction.DELIVER, pairSlotAction("AA", 2, true, "AA", OTHER, COMMIT))
+    @Test fun `mid-ceremony non-COMMIT frames from the bound address deliver`() =
+        assertEquals(SlotAction.DELIVER, pairSlotAction("AA", true, "AA", OTHER, COMMIT))
 
     @Test fun `non-COMMIT frames from strangers are ignored`() =
-        assertEquals(SlotAction.IGNORE, pairSlotAction("AA", 1, true, "BB", OTHER, COMMIT))
+        assertEquals(SlotAction.IGNORE, pairSlotAction("AA", true, "BB", OTHER, COMMIT))
 }

@@ -83,6 +83,8 @@ fun HomeScreen(
     }
 
     val paused = state == MeshState.PAUSED
+    val degraded = state == MeshState.DEGRADED
+    val inactive = paused || degraded   // mesh is not carrying/relaying — toggle reads "off" either way
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
@@ -212,31 +214,43 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
 
         // ---- pause / resume strip ----
+        // DEGRADED must never render as "Mesh active" (the radio is actually down) — it reads as an
+        // "off" toggle whose tap retries, distinct from the human-chosen PAUSED (V3 honesty).
         Row(
             Modifier.fillMaxWidth()
-                .border(1.dp, if (paused) Pn.Accent.copy(alpha = 0.45f) else Pn.Line)
-                .clickable(role = Role.Switch) { if (paused) controller.resume() else controller.pause() }
-                .semantics { stateDescription = if (paused) "Mesh paused" else "Mesh active" }
+                .border(1.dp, if (inactive) Pn.Accent.copy(alpha = 0.45f) else Pn.Line)
+                .clickable(role = Role.Switch) { if (inactive) controller.resume() else controller.pause() }
+                .semantics {
+                    stateDescription = when {
+                        paused -> "Mesh paused"
+                        degraded -> "Mesh unavailable"
+                        else -> "Mesh active"
+                    }
+                }
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // toggle glyph
             Box(
                 Modifier.size(width = 30.dp, height = 16.dp)
-                    .border(1.dp, if (paused) Pn.InkGhost else Pn.Data),
+                    .border(1.dp, if (inactive) Pn.InkGhost else Pn.Data),
             ) {
                 Box(
-                    Modifier.align(if (paused) Alignment.CenterStart else Alignment.CenterEnd)
+                    Modifier.align(if (inactive) Alignment.CenterStart else Alignment.CenterEnd)
                         .padding(2.dp).size(width = 12.dp, height = 10.dp)
-                        .background(if (paused) Pn.InkGhost else Pn.Data),
+                        .background(if (inactive) Pn.InkGhost else Pn.Data),
                 )
             }
             Spacer(Modifier.width(10.dp))
             BasicText(
-                (if (paused) "Mesh paused — tap to resume" else "Mesh active — tap to pause").uppercase(),
+                (when {
+                    paused -> "Mesh paused — tap to resume"
+                    degraded -> "Mesh unavailable — tap to retry"
+                    else -> "Mesh active — tap to pause"
+                }).uppercase(),
                 style = TextStyle(
                     fontFamily = MartianMono, fontSize = 9.5.sp, letterSpacing = 0.14.em,
-                    color = if (paused) Pn.Accent else Pn.InkFaint,
+                    color = if (inactive) Pn.Accent else Pn.InkFaint,
                 ),
             )
         }

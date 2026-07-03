@@ -996,10 +996,11 @@ class MeshTransport(
 
         val s = serverState ?: return bindFreshFromFrame(d, value)
 
-        // V4: a wedged slot (our KC queued in the stage-3 tail, a stale slot, or the bound peer
-        // restarting) must never swallow a legitimate re-pair COMMIT — but a DIFFERENT device must
-        // not hijack a live mid-ceremony slot. Arbitration is pure + JVM-tested (PairSlot.kt).
-        when (pairSlotAction(s.deviceAddr, s.stage, ceremonyRunning, d.address, value[0].toInt(), R_COMMIT)) {
+        // V4: a stale/free slot must accept a re-pair COMMIT, but a COMMIT must NEVER disrupt a
+        // running ceremony — not from a third device (stage-3-tail preemption of a verified pairing)
+        // nor from the bound peer (a stray/spoofed COMMIT tear-down). A genuine wedge is cleared by
+        // the ceremony timeout, then re-pair binds. Arbitration is pure + JVM-tested (PairSlot.kt).
+        when (pairSlotAction(s.deviceAddr, ceremonyRunning, d.address, value[0].toInt(), R_COMMIT)) {
             SlotAction.BIND_FRESH -> {
                 ceremonyRunning = false      // the old ceremony, if any, is dead
                 serverState = null

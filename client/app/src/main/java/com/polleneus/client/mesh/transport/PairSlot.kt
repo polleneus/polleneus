@@ -4,18 +4,22 @@ package com.polleneus.client.mesh.transport
 internal enum class SlotAction { BIND_FRESH, DELIVER, IGNORE }
 
 /**
- * V4 slot arbitration. The single responder slot must never wedge shut (the unified transport
- * keeps GATT links alive for mesh traffic, so a disconnect can NEVER be relied on to clear it),
- * but a live mid-ceremony slot must not be stealable by a third device (MITM-hijack guard).
+ * V4 slot arbitration. The single responder slot must never wedge shut (the unified transport keeps
+ * GATT links alive for mesh traffic, so a disconnect can NEVER be relied on to clear it), but a LIVE
+ * ceremony must never be disrupted by a COMMIT:
+ *  - a third device's COMMIT in the stage-3 tail would abort a cryptographically-verified pairing
+ *    before afterPairServed persists it (a security regression), and
+ *  - even the bound peer's stray/retransmitted/spoofed COMMIT mid-ceremony would tear it down.
  *
- * A fresh COMMIT rebinds when: the writer IS the bound peer (it restarted its ceremony — worst
- * case an attacker on the same link address, which is the same adversary), OR no ceremony is
- * actively running (stale/dead slot), OR the slot is in the stage-3 tail (our KC is queued; the
- * ceremony is cryptographically complete on our side — the V-list wedge).
+ * Rule: a COMMIT (re)binds the slot ONLY when no ceremony is actively running — the slot is free, or
+ * a stalled ceremony has already been cleared by the ceremony timeout (which the ceremonyGen guard
+ * makes reliable). A COMPLETED ceremony nulls serverState in afterPairServed, so re-pair after
+ * success never even reaches the arbiter. During a running ceremony, only non-COMMIT frames from the
+ * bound peer are delivered; everything else is ignored. Cost: re-pair after a genuine wedge waits for
+ * the ceremony timeout to fire — safety over latency, the right trade for pairing.
  */
 internal fun pairSlotAction(
     boundAddr: String?,
-    stage: Int,
     ceremonyRunning: Boolean,
     writerAddr: String,
     frameRound: Int,
@@ -23,8 +27,8 @@ internal fun pairSlotAction(
 ): SlotAction {
     val isCommit = frameRound == commitRound
     return when {
-        isCommit && (writerAddr == boundAddr || !ceremonyRunning || stage >= 3) -> SlotAction.BIND_FRESH
-        writerAddr == boundAddr -> SlotAction.DELIVER
-        else -> SlotAction.IGNORE
+        isCommit && !ceremonyRunning -> SlotAction.BIND_FRESH        // free / timeout-cleared slot → (re)bind
+        !isCommit && writerAddr == boundAddr -> SlotAction.DELIVER   // live-ceremony frames from the bound peer
+        else -> SlotAction.IGNORE                                    // never let a COMMIT disrupt a running ceremony
     }
 }

@@ -79,7 +79,8 @@ class RealMeshController(
     @Volatile private var pendingIdHex: String? = null
 
     private val meshStore = MeshStore()
-    private var transport: MeshTransport? = null
+    @Volatile private var transport: MeshTransport? = null
+    private val lifecycleLock = Any()   // serializes transport start/stop across IO coroutines + the BT receiver
     private val ID_LEN = 32   // contactId / content-address length
     // ids I decrypted (mine) vs ids I only relay (blind) — carrying = relayed-blind count (design §4)
     private val openedIds = ConcurrentHashMap.newKeySet<String>()
@@ -93,16 +94,23 @@ class RealMeshController(
      */
     private val btStateRx = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: android.content.Intent) {
+            // Radio lifecycle touches the keystore + BLE stack, so run it off the main thread
+            // (avoids an ANR when Bluetooth flips) and under lifecycleLock (serialize with
+            // start/pause). MutableStateFlow writes are thread-safe from any thread.
             when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
-                android.bluetooth.BluetoothAdapter.STATE_OFF ->
-                    if (transport != null) {                       // running → radio yanked
-                        transport?.stop(); transport = null
-                        _nearby.value = 0
-                        _degradedReason.value = DegradedReason.BLUETOOTH_OFF
-                        _meshState.value = MeshState.DEGRADED
+                android.bluetooth.BluetoothAdapter.STATE_OFF -> scope.launch(Dispatchers.IO) {
+                    synchronized(lifecycleLock) {
+                        if (transport != null) {                       // running → radio yanked
+                            transport?.stop(); transport = null
+                            _nearby.value = 0
+                            _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+                            _meshState.value = MeshState.DEGRADED
+                        }
                     }
-                android.bluetooth.BluetoothAdapter.STATE_ON ->
-                    if (_meshState.value == MeshState.DEGRADED) startTransport()   // auto-recover
+                }
+                android.bluetooth.BluetoothAdapter.STATE_ON -> scope.launch(Dispatchers.IO) {
+                    if (_meshState.value == MeshState.DEGRADED) startTransport()   // auto-recover (self-locks)
+                }
             }
         }
     }
@@ -138,50 +146,54 @@ class RealMeshController(
     }
 
     private fun startTransport() {
-        if (transport != null) return
-        if (!com.polleneus.client.system.Perms.ble(ctx)) {
-            // Fresh install pre-grant, or the human revoked at the OS level. The human's intent
-            // is ON — this is DEGRADED, not PAUSED (V3 contract amendment).
-            Log.w("PN-CTRL", "transport not started — BLE permissions not granted")
-            _degradedReason.value = DegradedReason.PERMISSION_MISSING
-            _meshState.value = MeshState.DEGRADED
-            return
-        }
-        val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) {
-            // Bluetooth is off: the human wants the mesh on but the radio path is unavailable.
-            // DEGRADED names the reason; the btStateRx receiver auto-recovers when it returns.
-            Log.w("PN-CTRL", "transport not started — bluetooth is off")
-            _degradedReason.value = DegradedReason.BLUETOOTH_OFF
-            _meshState.value = MeshState.DEGRADED
-            return
-        }
-        val me = identityStore.load()
-        val t = MeshTransport(
-            ctx, meshStore, me, Crypto.contactId(me),
-            onBlob = { idHex, wire -> onBlobReceived(idHex, wire) },
-            onPeers = { n ->
-                _nearby.value = n
-                if (_meshState.value != MeshState.PAUSED) {
-                    _meshState.value = if (n > 0) MeshState.RELAYING else MeshState.LISTENING
-                }
-            },
-            onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
-        )
-        t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
-        transport = t
-        t.start()
-        _degradedReason.value = null        // radio path is up — clear any prior DEGRADED reason
-        _meshState.value = MeshState.LISTENING
-        // periodic TTL sweep — faded blobs leave the store and tick the activity log
-        scope.launch(Dispatchers.IO) {
-            while (transport != null) {
-                kotlinx.coroutines.delay(30_000)
-                val dead = meshStore.sweep(System.currentTimeMillis())
-                if (dead.isNotEmpty()) {
-                    dead.forEach { relayedIds.remove(it); openedIds.remove(it); messages.remove(it) }
-                    refreshCounts(); republishInbox()
-                    _activity.emit(LocalEvent.Faded(Instant.now(), dead.size))
+        synchronized(lifecycleLock) {
+            if (transport != null) return
+            if (!com.polleneus.client.system.Perms.ble(ctx)) {
+                // Fresh install pre-grant, or the human revoked at the OS level. The human's intent
+                // is ON — this is DEGRADED, not PAUSED (V3 contract amendment).
+                Log.w("PN-CTRL", "transport not started — BLE permissions not granted")
+                _degradedReason.value = DegradedReason.PERMISSION_MISSING
+                _meshState.value = MeshState.DEGRADED
+                return
+            }
+            val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+            if (adapter == null || !adapter.isEnabled) {
+                // Bluetooth is off: the human wants the mesh on but the radio path is unavailable.
+                // DEGRADED names the reason; the btStateRx receiver auto-recovers when it returns.
+                Log.w("PN-CTRL", "transport not started — bluetooth is off")
+                _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+                _meshState.value = MeshState.DEGRADED
+                return
+            }
+            val me = identityStore.load()
+            val t = MeshTransport(
+                ctx, meshStore, me, Crypto.contactId(me),
+                onBlob = { idHex, wire -> onBlobReceived(idHex, wire) },
+                onPeers = { n ->
+                    _nearby.value = n
+                    // Don't let a late peer-count callback resurrect RELAYING/LISTENING over a
+                    // deliberate PAUSED or an involuntary DEGRADED (radio actually down) — V3 honesty.
+                    if (_meshState.value != MeshState.PAUSED && _meshState.value != MeshState.DEGRADED) {
+                        _meshState.value = if (n > 0) MeshState.RELAYING else MeshState.LISTENING
+                    }
+                },
+                onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
+            )
+            t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
+            transport = t
+            t.start()
+            _degradedReason.value = null        // radio path is up — clear any prior DEGRADED reason
+            _meshState.value = MeshState.LISTENING
+            // periodic TTL sweep — faded blobs leave the store and tick the activity log
+            scope.launch(Dispatchers.IO) {
+                while (transport != null) {
+                    kotlinx.coroutines.delay(30_000)
+                    val dead = meshStore.sweep(System.currentTimeMillis())
+                    if (dead.isNotEmpty()) {
+                        dead.forEach { relayedIds.remove(it); openedIds.remove(it); messages.remove(it) }
+                        refreshCounts(); republishInbox()
+                        _activity.emit(LocalEvent.Faded(Instant.now(), dead.size))
+                    }
                 }
             }
         }
@@ -189,7 +201,7 @@ class RealMeshController(
 
     override fun pause() {
         setPairingMode(false)
-        transport?.stop(); transport = null
+        synchronized(lifecycleLock) { transport?.stop(); transport = null }
         _nearby.value = 0
         _degradedReason.value = null        // PAUSED = human intent; carries no reason
         _meshState.value = MeshState.PAUSED
@@ -414,7 +426,7 @@ class RealMeshController(
     override fun panicWipe() {
         scope.launch(Dispatchers.IO) {
             setPairingMode(false)
-            transport?.stop(); transport = null
+            synchronized(lifecycleLock) { transport?.stop(); transport = null }
             meshStore.wipe(); openedIds.clear(); relayedIds.clear(); messages.clear()
             identityStore.panicWipe()      // wrap-key first (H4 contract), then file overwrite+delete
             contactStore.panicWipe()

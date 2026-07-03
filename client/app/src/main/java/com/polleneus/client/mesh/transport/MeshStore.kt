@@ -85,7 +85,11 @@ class MeshStore(private val rnd: java.util.Random = java.util.Random()) {
             val cohort = map.entries.filter { it.value.creationMs == oldest }.map { it.key }
             val victim = cohort[rnd.nextInt(cohort.size)]
             map.remove(victim)?.let { bytes -= it.wire.size }
-            expiredSeen[victim] = 0   // no-resurrection: an evicted id is not re-accepted
+            // A capacity eviction must NOT blacklist the id: the blob may still be alive elsewhere
+            // in the mesh. Marking it seen here would (a) grow expiredSeen at flood rate → OOM the
+            // relay under the exact flood the cap exists to survive, and (b) permanently blackhole a
+            // still-live message from the OFFER 'want' filter. Only genuine TTL expiry (sweep) marks
+            // a seen id. (Bounded, sim-style eviction-anti-resurrection within a window is DEFERRED.)
         }
     }
 }

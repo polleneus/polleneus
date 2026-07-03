@@ -241,7 +241,8 @@ class MeshService : Service() {
             }
         }
 
-        val toggle = if (paused) {
+        // DEGRADED offers Resume (retry) — never "Pause" a mesh that isn't running (V3 honesty).
+        val toggle = if (paused || s.state == MeshState.DEGRADED) {
             action("Resume mesh", ACTION_RESUME, 1)
         } else {
             action("Pause mesh", ACTION_PAUSE, 2)

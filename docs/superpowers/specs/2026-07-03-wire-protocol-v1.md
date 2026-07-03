@@ -395,11 +395,16 @@ Required vectors (to be generated from the Android reference and committed under
    `R_TOKEN` frames per §10.1) for one happy path and one commit-mismatch tamper path, with both identities
    pinned; plus `KC(K_pair, role)` vectors, a **token-tie abort** case, and a **wrong-length `R_TOKEN`
    reject** case (both non-security aborts, §10.1).
-7. **Negative wire vectors** — wrong length, id mismatch, ttl out of range, future skew, expired-in-flight,
-   nonzero inner padding — each with the required verdict (drop; never blacklist per §8).
-8. **Post-decrypt verdict vectors** — an **invalid-UTF-8 text** (required verdict: accept, decode with
-   U+FFFD replacement, never drop — §3) and a **`sender_tag` mismatch under a known `K_pair`** (required
-   verdict: surface as Unproven; still store/relay — §5).
+7. **Negative wire vectors** — wrong length, id mismatch, ttl out of range, future skew,
+   expired-in-flight — each with the required verdict (drop; never blacklist per §8) — plus
+   **accept-side boundary vectors** exactly ON the valid edge of every §7 comparison (min/max TTL,
+   max future skew, last-valid instant), so a strict-vs-non-strict off-by-one fails the gate.
+8. **Post-decrypt verdict vectors** — wire-VALID blobs (a receiver admits/stores/relays them; the
+   verdict binds the decrypting recipient only): **nonzero inner padding** (AEAD open succeeds, then
+   the inner MUST be rejected and the message discarded — §3; the blob itself is not a §7 drop, since
+   padding is invisible outside the AEAD), an **invalid-UTF-8 text** (decode with U+FFFD replacement,
+   never drop — §3), and a **`sender_tag` mismatch under a known `K_pair`** (surface as Unproven;
+   still store/relay — §5).
 
 ---
 

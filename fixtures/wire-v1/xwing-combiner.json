@@ -1,0 +1,28 @@
+{
+  "spec": "wire-protocol-v1 (docs/superpowers/specs/2026-07-03-wire-protocol-v1.md)",
+  "generator": "client FixtureGen (Android reference, BC 1.79) — regen: ./gradlew :app:testDebugUnitTest --tests \"*FixtureRegenerate\" -Dpolleneus.regenFixtures=1",
+  "note": "Official X-Wing combiner KATs (draft-connolly-cfrg-xwing-kem-06 Appendix C / dconnolly test-vectors.json). K = SHA3-256(ss_M‖ss_X‖ct_X‖pk_X‖'\\.//^\\').",
+  "vectors": [
+    {
+      "ss_m_hex": "7631eaf24bcc7ba2d1656d8f53778f8caa5f1ce33180e8ab405b9247eab76dfc",
+      "ss_x_hex": "1e53cb26910141b4a09b0664deb8ec55376bcdbdfe2bfc8277883939a76d6131",
+      "ct_x_hex": "e56f17576740ce2a32fc5145030145cfb97e63e0e41d354274a079d3e6fb2e15",
+      "pk_x_hex": "859edb06eff389b27dce59844570216223593d4ba32d9abac8cd049040ef6534",
+      "shared_secret_hex": "d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384"
+    },
+    {
+      "ss_m_hex": "9177e31fee338e5fd415e210c1be872eca3d1e903feae6af84219d380fb8c5cf",
+      "ss_x_hex": "20186d4893a532728e4b680920defab6f98fb8e2281cd66c70c3162b149d8258",
+      "ct_x_hex": "c91bdf6e0e03200693c9651e469aee6f91c98bea4127ae66312f4ae3ea155b67",
+      "pk_x_hex": "9f7ed34bcbb48fd4c562a576549f85b528c953926d96ea8a160b8843f1c89c62",
+      "shared_secret_hex": "f2e86241c64d60f6649fbc6c5b7d17180b780a3f34355e64a85749949c45f150"
+    },
+    {
+      "ss_m_hex": "b0fed41fbda2f75581406ce86c3ab89cc403fe081165001a5aff5d175a46d626",
+      "ss_x_hex": "9abf1e2692957defb8b66c0aae9fc4e28bba311c05a75a271d6ce209b5ed265f",
+      "ct_x_hex": "fa64de6b6e1c3c8e03db5971a445992227c825590688d203523f527161137334",
+      "pk_x_hex": "d31ae3cbc1c013747dfee80fb35b5299f555dcc2b787ea4f6f16ffdf66952461",
+      "shared_secret_hex": "953f7f4e8c5b5049bdc771d1dffada0dd961477d1a2ae0988baa7ea6898d893f"
+    }
+  ]
+}

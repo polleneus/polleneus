@@ -180,6 +180,7 @@ class RealMeshController(
                 onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
             )
             t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
+            t.debugMitmSwap = debugMitm         // debug-only; false in every shipping path
             transport = t
             t.start()
             _degradedReason.value = null        // radio path is up — clear any prior DEGRADED reason
@@ -227,6 +228,17 @@ class RealMeshController(
     fun setDebugTamper(on: Boolean) {
         debugTamper = on
         transport?.debugTamperReveal = on
+    }
+
+    /**
+     * DEBUG-ONLY: arm the commit-CONSISTENT MITM identity-swap harness (decoy bundle for the whole
+     * ceremony → clean completion, divergent SAS). MainActivity only calls this under a debuggable
+     * build + a private intent extra. Stored so a later-created transport inherits it.
+     */
+    @Volatile private var debugMitm = false
+    fun setDebugMitmSwap(on: Boolean) {
+        debugMitm = on
+        transport?.debugMitmSwap = on
     }
 
     // ---------------- pairing ----------------

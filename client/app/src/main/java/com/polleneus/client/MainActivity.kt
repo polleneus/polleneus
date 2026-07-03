@@ -43,6 +43,12 @@ class MainActivity : ComponentActivity() {
         if (debuggable && intent?.getBooleanExtra("pn_tamper", false) == true) {
             app.controller.setDebugTamper(true)
         }
+        // DEBUG-ONLY lab hook: `--ez pn_mitm true` arms the commit-CONSISTENT MITM identity-swap
+        // harness (decoy identity → clean ceremony, divergent SAS) so we can prove the SAS compare
+        // is the working defense against identity substitution (Task 5 / D4). Same debuggable gate.
+        if (debuggable && intent?.getBooleanExtra("pn_mitm", false) == true) {
+            app.controller.setDebugMitmSwap(true)
+        }
 
         setContent {
             PolleneusTheme {

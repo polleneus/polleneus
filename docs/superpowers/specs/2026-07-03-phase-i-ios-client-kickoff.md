@@ -1,6 +1,7 @@
 # polleneus — Phase I kickoff: the iOS client (spec)
 
-**Status:** DRAFT — awaiting CTO sign-off (the I0 gate) · **Date:** 2026-07-03 · **Track:** iOS
+**Status:** SIGNED OFF — I0 gate cleared 2026-07-03 (merge of PR #69 authorized by the CTO; operative
+IQ readings recorded in that PR's comments — IQ1 floor = iOS 26 for I1–I2) · **Date:** 2026-07-03 · **Track:** iOS
 **Builds on:** the Android client kickoff ([phase-x-client-kickoff](2026-07-02-phase-x-client-kickoff.md) — the
 template and the contract source) · design brief (#50) + design system v0.1 (#51) · [phase-v-prep](../phase-v-prep.md)
 (where the Android client actually stands) · [release-blockers](../release-blockers.md).
@@ -123,7 +124,11 @@ multi-device; group chat.
   signing team**; organization empty or "polleneus"; bundle ID `com.polleneus.client`. A committed
   `IDETemplateMacros.plist` (neutral `FILEHEADER`) stops Xcode stamping the macOS account's full name into every
   new file. A CI grep gate fails any commit containing `DEVELOPMENT_TEAM`, a Team ID pattern, the Mac username
-  **or account full name**, or absolute `/Users/` paths. `client-ios/.gitignore` (xcuserdata/ — which embeds the
+  **or account full name**, or absolute `/Users/` paths. (Coverage honesty, amended at I1a per review: the
+  team-id and header/path/user-state **vectors** are pattern-matched in CI; the username/full-name **literals**
+  cannot appear in a public gate, so they are runtime-derived — enforced on the dev machine before every push,
+  structurally out of reach for the CI runner. A raw un-keyed 10-char Team ID with none of the known spellings
+  is not pattern-detectable without heavy false positives — recorded limit.) `client-ios/.gitignore` (xcuserdata/ — which embeds the
   username in its directory names — DerivedData/, *.xcuserstate, build/, the local signing xcconfig) ships in
   the first PR. The CI scheme is explicitly **shared** (schemes are user-local by default and would otherwise be
   git-ignored with xcuserdata), and the Xcode version is pinned in CI and recorded in the repo. Device signing

@@ -1,0 +1,10 @@
+# Xcode user state — xcuserdata embeds the macOS username in its directory names (ID6)
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# local device-signing config (I4): the Apple team-id build setting lives here and ONLY here — never committed (ID6)
+signing.local.xcconfig
+
+.DS_Store

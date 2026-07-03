@@ -145,10 +145,18 @@ median. **Open — §10.1.**
 Sender authentication should be **deniable** (a recipient can verify the sender but cannot produce
 **transferable proof** of authorship to a third party) — so a *recipient* cannot later incriminate a sender.
 
+> **Superseded for byte-exact wire layout (2026-07-03).** For the normative on-the-wire bytes — field
+> order, sizes, and the exact `sender_tag` transcript — the authoritative source is now
+> `specs/2026-07-03-wire-protocol-v1.md`. Two reconciliations vs the prose below: the v1 wire blob is
+> `ttl_header ‖ sealed_blob ‖ sender_tag` (the 12-B TTL header is prepended; "the wire blob is
+> `sealedBlob ‖ tag`" below predates it), and **v1 carries no in-blob `version` field** (versioning rides
+> the `SVC` UUID, wire spec §13). This §6 remains authoritative for the sender-auth *design rationale*.
+
 **v1 construction (decided — research-backed; this section is reconciled to the as-built spike code, which is
 the source of truth).** A **static pairwise shared-key MAC**. The outer Encrypt-then-MAC tag is, as built:
 `tag = HMAC-SHA-256( K_auth, SHA-256(sealedBlob) ‖ "polleneus-senderauth-v0" )` (32 B), where `sealedBlob` is
-the inner X-Wing / key-committing-AEAD ciphertext and the wire blob is `sealedBlob ‖ tag`. **HMAC-SHA-256 only**
+the inner X-Wing / key-committing-AEAD ciphertext and the wire blob is `ttl_header ‖ sealedBlob ‖ tag`
+(wire-protocol-v1 §2). **HMAC-SHA-256 only**
 (collision-resistant / committing) — never Poly1305/GMAC (partitioning-oracle risk).
 - **As-built MAC scope (honest correction).** The tag binds the **sealed ciphertext + domain label only**. It
   does **NOT** currently bind the mutable wire-header (`version`, `global-TTL`). Content and the seal are

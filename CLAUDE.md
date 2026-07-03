@@ -26,7 +26,8 @@ exchange a message, and the network keeps working as things degrade.
   pre-audit V-list CODE items are now merged** — pocket operation (V2), nearby-count decay (V8), the
   **unification of pairing + mesh onto one GATT service (V1, which also root-fixed the advertiser-churn
   V9)**, and — via **PR #67 (2026-07-03)** — the **DEGRADED radio state (V3), pairing-slot arbitration
-  (V4), fixed-size 1525-B wire blobs + 255-B cap + 7-day TTL ceiling (V5), and the modeled
+  (V4), fixed-size 1513-B wire blobs + 255-B cap + 7-day TTL ceiling (V5, later 1513 B after the
+  Q7/Q10 pre-freeze crypto hardening — the normative byte layout is the wire-protocol-v1 spec), and the modeled
   oldest-by-creation eviction policy (V7)**. #67's in-loop adversarial review caught **10 real defects**
   (a pairing-slot hijack, an OOM-under-flood, DEGRADED honesty leaks) — all fixed and re-verified before
   merge. The lab fleet is three real client nodes (S21U, Tab A9+, S10+).

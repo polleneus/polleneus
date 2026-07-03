@@ -1041,7 +1041,7 @@ git add docs/superpowers/plans/2026-07-03-client-ios-i1a-scaffold.md
 git commit -m "docs: I1a implementation plan (client-ios scaffold, CI, hygiene)"
 ```
 
-- [ ] **Step 3: Push and open the PR (always --base main; identity via the wrapper)**
+- [x] **Step 3: Push and open the PR (always --base main; identity via the wrapper)**
 
 ```bash
 git push -u origin client-ios/i1a-scaffold
@@ -1050,7 +1050,7 @@ git push -u origin client-ios/i1a-scaffold
 # body stating what's in, what's deferred to I1b, DoD rows covered, gates bite-verified; iOS track.
 ```
 
-- [ ] **Step 4: Watch CI to green; iterate if the macos-26 image disagrees**
+- [x] **Step 4: Watch CI to green; iterate if the macos-26 image disagrees**
 
 Watch checks via the identity wrapper (`pr checks <PR#> --watch`).
 Expected: all jobs green, including the new `client-ios` job. Known first-run risks (fix forward,

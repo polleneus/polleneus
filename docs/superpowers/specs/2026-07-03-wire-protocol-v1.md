@@ -177,10 +177,11 @@ exact UUIDs.)
 - A central that can request an explicit ATT MTU SHOULD request 517; centrals that cannot (iOS) use what
   the OS negotiates.
 
-> **Reference-status note (honesty).** The current Android client sizes its OFFER against the *requested*
-> 517 rather than the granted MTU (it discards `onMtuChanged`) and does not implement prepared/long-write
-> reassembly on `CHR_OFFER`. Every lab-fleet link grants 517, so this has not bitten on hardware, but it
-> deviates from the rule above — tracked as pre-freeze client work (§15).
+> **Reference-status note.** The Android mesh central sizes its OFFER to the granted MTU
+> (`onMtuChanged`) and enforces the ≥ 223 floor (backs off below it); the pairing central enforces
+> its own ≥ 192 floor (a 189-B ceremony frame). The GATT server rejects prepared/long writes loudly
+> (`GATT_REQUEST_NOT_SUPPORTED`) rather than misparsing fragments — a conformant central never sends
+> them, per the sizing rule above. Unit-tested; the on-fleet re-verify rides the Phase-B runway.
 
 ---
 
@@ -357,10 +358,9 @@ Reassembly is keyed by (peer, id); the receiver MUST validate the completed blob
 it holds (the bound is device-local; one in-flight stream per peer suffices, since a central pushes blobs
 one at a time), and MUST discard incomplete reassembly state when the peer disconnects.
 
-> **Reference-status note (honesty).** The current Android client enforces the 1513 length only at
-> completion (§7): pre-completion it allocates the claimed `totalLen` (capped at 8 MiB) per stream, holds
-> no stream-count bound, and frees state only on completion. Closing this is tracked pre-freeze client
-> work (§15); the rule above is what both platforms converge on.
+> **Reference-status note.** The Android client enforces all three bounds (`Reassembler`: the
+> pre-allocation 1513 pin, one stream per peer + a global cap, disconnect cleanup), unit-tested
+> against hostile `totalLen` and never-completing-stream floods.
 
 This is **one-way push per connection** (the central pushes; it does not pull). Bidirectional sync is a role
 swap on a later connection. Per-peer reconnection is rate-limited (the client uses an 8-s cooldown, cleared
@@ -395,11 +395,16 @@ Required vectors (to be generated from the Android reference and committed under
    `R_TOKEN` frames per §10.1) for one happy path and one commit-mismatch tamper path, with both identities
    pinned; plus `KC(K_pair, role)` vectors, a **token-tie abort** case, and a **wrong-length `R_TOKEN`
    reject** case (both non-security aborts, §10.1).
-7. **Negative wire vectors** — wrong length, id mismatch, ttl out of range, future skew, expired-in-flight,
-   nonzero inner padding — each with the required verdict (drop; never blacklist per §8).
-8. **Post-decrypt verdict vectors** — an **invalid-UTF-8 text** (required verdict: accept, decode with
-   U+FFFD replacement, never drop — §3) and a **`sender_tag` mismatch under a known `K_pair`** (required
-   verdict: surface as Unproven; still store/relay — §5).
+7. **Negative wire vectors** — wrong length, id mismatch, ttl out of range, future skew,
+   expired-in-flight — each with the required verdict (drop; never blacklist per §8) — plus
+   **accept-side boundary vectors** exactly ON the valid edge of every §7 comparison (min/max TTL,
+   max future skew, last-valid instant), so a strict-vs-non-strict off-by-one fails the gate.
+8. **Post-decrypt verdict vectors** — wire-VALID blobs (a receiver admits/stores/relays them; the
+   verdict binds the decrypting recipient only): **nonzero inner padding** (AEAD open succeeds, then
+   the inner MUST be rejected and the message discarded — §3; the blob itself is not a §7 drop, since
+   padding is invisible outside the AEAD), an **invalid-UTF-8 text** (decode with U+FFFD replacement,
+   never drop — §3), and a **`sender_tag` mismatch under a known `K_pair`** (surface as Unproven;
+   still store/relay — §5).
 
 ---
 
@@ -443,8 +448,7 @@ reproduced exactly.
 - **Device-key display derivation** (§9.3) and **bundle/SPKI exact byte layouts** (§9.2) — lock via the
   fixtures (§12) rather than prose.
 - **Q28 Android conformance** (§10.1) — Phase-B hardware implementation of the round-0 discovery.
-- **Client reassembly bounds** (§11) — pre-completion `totalLen ≠ 1513` reject, stream-count bound, and
-  disconnect cleanup in the reference client (tracked as a client issue).
-- **OFFER sizing to the granted MTU** (§6) — the reference client sizes against the requested 517; resize
-  on `onMtuChanged` (and handle prepared/long writes on `CHR_OFFER`, or document the floor).
+- ~~Client reassembly bounds (§11)~~ — DONE (the `Reassembler` bounds, unit-tested).
+- ~~OFFER sizing to the granted MTU (§6)~~ — DONE (sized on `onMtuChanged`, ≥ 223 floor enforced,
+  prepared/long writes rejected loudly). On-fleet re-verify rides the Phase-B runway.
 - Poll cadence/backoff for `CHR_PAIR` reads (§10.2) — state a bound or declare unthrottled acceptable.

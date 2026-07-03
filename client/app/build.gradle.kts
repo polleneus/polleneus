@@ -32,12 +32,21 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.all { test ->
+            // Wire-conformance fixture regeneration is opt-in:
+            //   ./gradlew :app:testDebugUnitTest --tests "*FixtureRegenerate" -Dpolleneus.regenFixtures=1
+            test.systemProperty("polleneus.regenFixtures", System.getProperty("polleneus.regenFixtures") ?: "0")
+        }
+    }
 }
 
 dependencies {
     // Pinned to the exact version hardware-validated in the spike (LAB C3: single-dex, no multidex).
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     testImplementation("junit:junit:4.13.2")
+    // JSON for the wire-v1 conformance fixtures (fixtures/wire-v1) — test-only, JVM-only.
+    testImplementation("com.google.code.gson:gson:2.11.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2025.01.00")
     implementation(composeBom)

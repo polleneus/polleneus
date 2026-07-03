@@ -40,6 +40,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.polleneus.client.mesh.DegradedReason
 import com.polleneus.client.mesh.LocalEvent
 import com.polleneus.client.mesh.MeshController
 import com.polleneus.client.mesh.MeshState
@@ -68,6 +69,7 @@ fun HomeScreen(
     onPanic: () -> Unit = {},
 ) {
     val state by controller.meshState.collectAsState()
+    val degradedReason by controller.degradedReason.collectAsState()
     val nearby by controller.nearbyDevices.collectAsState()
     val carrying by controller.carryingCount.collectAsState()
     val key by controller.deviceKey.collectAsState()
@@ -81,6 +83,8 @@ fun HomeScreen(
     }
 
     val paused = state == MeshState.PAUSED
+    val degraded = state == MeshState.DEGRADED
+    val inactive = paused || degraded   // mesh is not carrying/relaying — toggle reads "off" either way
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
@@ -124,8 +128,12 @@ fun HomeScreen(
                             MeshState.RELAYING -> "Relaying"
                             MeshState.LISTENING -> "Listening"
                             MeshState.PAUSED -> "Paused"
+                            MeshState.DEGRADED -> when (degradedReason) {
+                                DegradedReason.PERMISSION_MISSING -> "Permission needed"
+                                else -> "Bluetooth off"
+                            }
                         },
-                        color = if (paused) Pn.Accent else Pn.Ink,
+                        color = if (paused || state == MeshState.DEGRADED) Pn.Accent else Pn.Ink,
                     )
                     Spacer(Modifier.height(8.dp))
                     TFoot(
@@ -133,13 +141,15 @@ fun HomeScreen(
                             MeshState.RELAYING -> "store·carry·forward / no servers"
                             MeshState.LISTENING -> "no servers to reach — only other phones"
                             MeshState.PAUSED -> "not carrying · not receiving · not relaying"
+                            MeshState.DEGRADED -> "not carrying · not receiving · not relaying"
                         },
                         color = Pn.InkFaint,
                     )
                 }
                 Radar(
-                    nodes = if (paused) 0 else nearby,
-                    sweeping = !paused,
+                    // DEGRADED = no radio: don't sweep or imply scanning (V3 honesty).
+                    nodes = if (paused || state == MeshState.DEGRADED) 0 else nearby,
+                    sweeping = !paused && state != MeshState.DEGRADED,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 14.dp).size(112.dp),
                 )
             }
@@ -204,31 +214,43 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
 
         // ---- pause / resume strip ----
+        // DEGRADED must never render as "Mesh active" (the radio is actually down) — it reads as an
+        // "off" toggle whose tap retries, distinct from the human-chosen PAUSED (V3 honesty).
         Row(
             Modifier.fillMaxWidth()
-                .border(1.dp, if (paused) Pn.Accent.copy(alpha = 0.45f) else Pn.Line)
-                .clickable(role = Role.Switch) { if (paused) controller.resume() else controller.pause() }
-                .semantics { stateDescription = if (paused) "Mesh paused" else "Mesh active" }
+                .border(1.dp, if (inactive) Pn.Accent.copy(alpha = 0.45f) else Pn.Line)
+                .clickable(role = Role.Switch) { if (inactive) controller.resume() else controller.pause() }
+                .semantics {
+                    stateDescription = when {
+                        paused -> "Mesh paused"
+                        degraded -> "Mesh unavailable"
+                        else -> "Mesh active"
+                    }
+                }
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // toggle glyph
             Box(
                 Modifier.size(width = 30.dp, height = 16.dp)
-                    .border(1.dp, if (paused) Pn.InkGhost else Pn.Data),
+                    .border(1.dp, if (inactive) Pn.InkGhost else Pn.Data),
             ) {
                 Box(
-                    Modifier.align(if (paused) Alignment.CenterStart else Alignment.CenterEnd)
+                    Modifier.align(if (inactive) Alignment.CenterStart else Alignment.CenterEnd)
                         .padding(2.dp).size(width = 12.dp, height = 10.dp)
-                        .background(if (paused) Pn.InkGhost else Pn.Data),
+                        .background(if (inactive) Pn.InkGhost else Pn.Data),
                 )
             }
             Spacer(Modifier.width(10.dp))
             BasicText(
-                (if (paused) "Mesh paused — tap to resume" else "Mesh active — tap to pause").uppercase(),
+                (when {
+                    paused -> "Mesh paused — tap to resume"
+                    degraded -> "Mesh unavailable — tap to retry"
+                    else -> "Mesh active — tap to pause"
+                }).uppercase(),
                 style = TextStyle(
                     fontFamily = MartianMono, fontSize = 9.5.sp, letterSpacing = 0.14.em,
-                    color = if (paused) Pn.Accent else Pn.InkFaint,
+                    color = if (inactive) Pn.Accent else Pn.InkFaint,
                 ),
             )
         }

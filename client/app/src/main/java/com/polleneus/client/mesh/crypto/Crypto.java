@@ -519,6 +519,45 @@ public final class Crypto {
         return wire;
     }
 
+    // ============================================================= FIXED-SIZE INNER PLAINTEXT (V5)
+    //
+    // The design promises a soup of FIXED-SIZE blobs (parent one-liner; sim models fixed size) and
+    // caps text at 255 (§2 non-goals). Variable-length seals leak message length on the wire, so the
+    // inner plaintext is padded to a constant before sealing:
+    //     inner = sender_contact_id(32) ‖ text_len(2 BE) ‖ text ‖ zeros   — total INNER_LEN
+    // Padding sits INSIDE the AEAD: relays see only the constant WIRE_LEN.
+
+    /** Hard cap on message text, in UTF-8 BYTES (design §2: text >255 is a non-goal). */
+    public static final int PLAINTEXT_CAP = 255;
+    /** senderId(32) + len(2) + PLAINTEXT_CAP, zero-padded — the constant sealed-plaintext size. */
+    public static final int INNER_LEN = 32 + 2 + PLAINTEXT_CAP;
+    /** Every valid wire blob is exactly this long: ttlHdr + KEM header + AEAD(INNER_LEN) + senderTag. */
+    public static final int WIRE_LEN = TTL_HDR_LEN + HEADER_LEN + INNER_LEN + 16 + SENDER_TAG_LEN;
+
+    /** Pack the fixed-size inner plaintext. Throws if text exceeds PLAINTEXT_CAP. */
+    public static byte[] padInner(byte[] senderId32, byte[] text) {
+        if (senderId32 == null || senderId32.length != 32) throw new IllegalArgumentException("senderId must be 32B");
+        if (text == null || text.length > PLAINTEXT_CAP) throw new IllegalArgumentException("text exceeds PLAINTEXT_CAP");
+        byte[] inner = new byte[INNER_LEN];
+        System.arraycopy(senderId32, 0, inner, 0, 32);
+        inner[32] = (byte) (text.length >>> 8);
+        inner[33] = (byte) text.length;
+        System.arraycopy(text, 0, inner, 34, text.length);
+        return inner;
+    }
+
+    /** Unpack; returns {senderId(32), text} or null if the inner plaintext is malformed. */
+    public static byte[][] unpadInner(byte[] inner) {
+        if (inner == null || inner.length != INNER_LEN) return null;
+        int len = ((inner[32] & 0xff) << 8) | (inner[33] & 0xff);
+        if (len > PLAINTEXT_CAP) return null;
+        byte[] sid = new byte[32];
+        System.arraycopy(inner, 0, sid, 0, 32);
+        byte[] text = new byte[len];
+        System.arraycopy(inner, 34, text, 0, len);
+        return new byte[][] { sid, text };
+    }
+
     /** HKDF-SHA256 (RFC 5869). Empty/null salt defaults to HashLen zeros per the RFC. */
     static byte[] hkdf(byte[] ikm, byte[] salt, byte[] info, int len) {
         HKDFBytesGenerator g = new HKDFBytesGenerator(new SHA256Digest());

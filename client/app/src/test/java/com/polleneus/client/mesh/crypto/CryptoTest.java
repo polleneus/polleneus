@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -173,5 +174,45 @@ public class CryptoTest {
     public void randomTagHasSenderTagLength() {
         assertEquals(Crypto.SENDER_TAG_LEN, Crypto.randomTag().length);
         assertNotNull(Crypto.randomTag());
+    }
+
+    // ---- fixed-size inner plaintext (V5) ----
+
+    @Test
+    public void padInner_roundTrips_and_isFixedLength() {
+        byte[] sid = new byte[32]; java.util.Arrays.fill(sid, (byte) 7);
+        byte[] text = "hei polleneus — æøå".getBytes(StandardCharsets.UTF_8);
+        byte[] inner = Crypto.padInner(sid, text);
+        assertEquals(Crypto.INNER_LEN, inner.length);
+        byte[][] out = Crypto.unpadInner(inner);
+        assertArrayEquals(sid, out[0]);
+        assertArrayEquals(text, out[1]);
+    }
+
+    @Test
+    public void padInner_rejectsOverCap() {
+        byte[] sid = new byte[32];
+        byte[] big = new byte[Crypto.PLAINTEXT_CAP + 1];
+        try { Crypto.padInner(sid, big); fail("over-cap text must be rejected"); }
+        catch (IllegalArgumentException expected) { }
+    }
+
+    @Test
+    public void unpadInner_rejectsMalformed() {
+        assertNull(Crypto.unpadInner(new byte[Crypto.INNER_LEN - 1]));      // wrong length
+        byte[] lenLies = new byte[Crypto.INNER_LEN];
+        lenLies[32] = (byte) 0x7f; lenLies[33] = (byte) 0xff;               // len 32767 > cap
+        assertNull(Crypto.unpadInner(lenLies));
+    }
+
+    @Test
+    public void wireLength_isConstantRegardlessOfTextLength() throws Exception {
+        byte[] sid = new byte[32];
+        for (String s : new String[] {"", "x", new String(new char[255]).replace('\0', 'q')}) {
+            byte[] inner = Crypto.padInner(sid, s.getBytes(StandardCharsets.UTF_8));
+            byte[] sealed = Crypto.seal(bob.mlkemPubEnc(), bob.x25519PubEnc(), inner);
+            byte[] wire = Crypto.withTtlHeader(1000L, 3_600_000, Crypto.concat(sealed, Crypto.randomTag()));
+            assertEquals(Crypto.WIRE_LEN, wire.length);
+        }
     }
 }

@@ -16,6 +16,7 @@ import com.polleneus.client.MainActivity
 import com.polleneus.client.PolleneusApp
 import com.polleneus.client.Prefs
 import com.polleneus.client.R
+import com.polleneus.client.mesh.DegradedReason
 import com.polleneus.client.mesh.MeshState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -139,8 +140,9 @@ class MeshService : Service() {
                 combine(
                     controller.meshState, controller.nearbyDevices,
                     controller.carryingCount, controller.inbox,
-                ) { state, nearby, carrying, inbox ->
-                    Snapshot(state, nearby, carrying, inbox.count { !it.openedLocally })
+                    controller.degradedReason,
+                ) { state, nearby, carrying, inbox, degraded ->
+                    Snapshot(state, nearby, carrying, inbox.count { !it.openedLocally }, degraded)
                 }.distinctUntilChanged().collect {
                     if (running) {
                         getSystemService(NotificationManager::class.java)
@@ -192,6 +194,7 @@ class MeshService : Service() {
         val nearby: Int,
         val carrying: Int,
         val unread: Int,
+        val degradedReason: DegradedReason?,
     )
 
     private fun snapshotNow(): Snapshot {
@@ -199,6 +202,7 @@ class MeshService : Service() {
         return Snapshot(
             c.meshState.value, c.nearbyDevices.value, c.carryingCount.value,
             c.inbox.value.count { !it.openedLocally },
+            c.degradedReason.value,
         )
     }
 
@@ -225,17 +229,20 @@ class MeshService : Service() {
             MeshState.RELAYING -> "Relaying — ${s.nearby} ${plural(s.nearby, "device")} nearby"
             MeshState.LISTENING -> "Listening — no devices nearby"
             MeshState.PAUSED -> "Paused — not relaying"
+            MeshState.DEGRADED -> if (s.degradedReason == DegradedReason.PERMISSION_MISSING)
+                "Permission needed — not relaying" else "Bluetooth off — not relaying"
         }
-        val text = if (paused) {
-            "Held messages are not forwarded while paused."
-        } else {
-            buildString {
+        val text = when (s.state) {
+            MeshState.PAUSED -> "Held messages are not forwarded while paused."
+            MeshState.DEGRADED -> "Held messages are not forwarded until the radio is back."
+            else -> buildString {
                 append("Carrying ${s.carrying} sealed ${plural(s.carrying, "message")} for the mesh.")
                 if (s.unread > 0) append(" ${s.unread} new ${plural(s.unread, "message")} for you.")
             }
         }
 
-        val toggle = if (paused) {
+        // DEGRADED offers Resume (retry) — never "Pause" a mesh that isn't running (V3 honesty).
+        val toggle = if (paused || s.state == MeshState.DEGRADED) {
             action("Resume mesh", ACTION_RESUME, 1)
         } else {
             action("Pause mesh", ACTION_PAUSE, 2)

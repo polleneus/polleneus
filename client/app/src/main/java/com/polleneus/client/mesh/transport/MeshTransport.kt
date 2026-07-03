@@ -158,6 +158,7 @@ class MeshTransport(
     private var peerDevice: BluetoothDevice? = null
     private var peerToken: ByteArray? = null
     private var ceremonyRunning = false
+    private var ceremonyGen = 0     // V4: generation guard so a stale timeout can't kill a newer ceremony
 
     /**
      * DEBUG-ONLY test hook (never set in a shipping path — MainActivity only reads its intent
@@ -813,8 +814,11 @@ class MeshTransport(
     }
 
     private fun armCeremonyTimeout() {
+        val gen = ++ceremonyGen
         handler.postDelayed({
-            if (ceremonyRunning) pairFail("timed out — move the phones closer and try again")
+            // V4: generation-guarded — a stale timer from a superseded ceremony (e.g. one that was
+            // preempted by a fresh re-pair COMMIT) must not fail the ceremony now running.
+            if (ceremonyRunning && gen == ceremonyGen) pairFail("timed out — move the phones closer and try again")
         }, CEREMONY_TIMEOUT_MS)
     }
 
@@ -988,23 +992,23 @@ class MeshTransport(
         // mode ON. The server is now always up (it's the mesh server), so without this gate a peer
         // could start a ceremony against a phone that never opened the pairing screen.
         if (!pairMode) return
+        if (value.isEmpty()) return
 
-        var s = serverState
-        if (s == null) {
-            // No ceremony yet — ONLY a valid COMMIT starts (and binds) one. A flood peer never
-            // writes CHR_PAIR, so the only writer here is a pairing initiator. (COMMIT is 32B ≤
-            // one frame, so this single frame completes it.)
-            val fresh = PairServerState().also { it.deviceAddr = d.address }
-            val msg = fresh.reasm.accept(value) ?: run { serverState = fresh; return } // hold a partial
-            if (msg.size != Crypto.PAIR_COMMIT_LEN) return   // not a COMMIT — ignore, stay unbound
-            serverState = fresh
-            fresh.peerCommit = msg
-            if (!ceremonyRunning) { ceremonyRunning = true; armCeremonyTimeout() }
-            fresh.stage = 1
-            pairServerQueue(fresh, R_COMMIT, Crypto.commit(myBundle))
-            return
+        val s = serverState ?: return bindFreshFromFrame(d, value)
+
+        // V4: a stale/free slot must accept a re-pair COMMIT, but a COMMIT must NEVER disrupt a
+        // running ceremony — not from a third device (stage-3-tail preemption of a verified pairing)
+        // nor from the bound peer (a stray/spoofed COMMIT tear-down). A genuine wedge is cleared by
+        // the ceremony timeout, then re-pair binds. Arbitration is pure + JVM-tested (PairSlot.kt).
+        when (pairSlotAction(s.deviceAddr, ceremonyRunning, d.address, value[0].toInt(), R_COMMIT)) {
+            SlotAction.BIND_FRESH -> {
+                ceremonyRunning = false      // the old ceremony, if any, is dead
+                serverState = null
+                return bindFreshFromFrame(d, value)
+            }
+            SlotAction.IGNORE -> return
+            SlotAction.DELIVER -> { /* fall through to the stage machine below */ }
         }
-        if (s.deviceAddr != null && s.deviceAddr != d.address) return   // ceremony bound to another central
         val msg = s.reasm.accept(value) ?: return
         when (s.stage) {
             0 -> { // provisional bind still awaiting its COMMIT
@@ -1030,6 +1034,23 @@ class MeshTransport(
                 pairServerQueue(s, R_KC, Crypto.kc(k, "R"))
             }
         }
+    }
+
+    /**
+     * V4: (re)bind the single responder slot from a fresh COMMIT frame. Extracted verbatim from the
+     * old inline serverState==null path so the arbiter can call it for both a first ceremony AND a
+     * re-pair that reclaims a wedged/stale slot. A flood peer never writes CHR_PAIR; COMMIT is 32B ≤
+     * one frame, so a single frame completes it and a partial is held unbound.
+     */
+    private fun bindFreshFromFrame(d: BluetoothDevice, value: ByteArray) {
+        val fresh = PairServerState().also { it.deviceAddr = d.address }
+        val msg = fresh.reasm.accept(value) ?: run { serverState = fresh; return } // hold a partial
+        if (msg.size != Crypto.PAIR_COMMIT_LEN) return   // not a COMMIT — ignore, stay unbound
+        serverState = fresh
+        fresh.peerCommit = msg
+        if (!ceremonyRunning) { ceremonyRunning = true; armCeremonyTimeout() }
+        fresh.stage = 1
+        pairServerQueue(fresh, R_COMMIT, Crypto.commit(myBundle))
     }
 
     private fun onPairServerRead(d: BluetoothDevice, reqId: Int) {

@@ -44,6 +44,9 @@ class RealMeshController(
     private val _meshState = MutableStateFlow(MeshState.PAUSED)
     override val meshState: StateFlow<MeshState> = _meshState.asStateFlow()
 
+    private val _degradedReason = MutableStateFlow<DegradedReason?>(null)
+    override val degradedReason: StateFlow<DegradedReason?> = _degradedReason.asStateFlow()
+
     private val _nearby = MutableStateFlow(0)          // real mesh discovery lands in X3
     override val nearbyDevices: StateFlow<Int> = _nearby.asStateFlow()
 
@@ -68,19 +71,56 @@ class RealMeshController(
     private val _inbox = MutableStateFlow<List<Message>>(emptyList())
     override val inbox: StateFlow<List<Message>> = _inbox.asStateFlow()
 
-    // sealed-blob plaintext cap: X-Wing/AEAD overhead leaves room under a comfortable wire size.
-    private val _maxPlaintext = MutableStateFlow(2048)
+    // V5: the real cap — 255 UTF-8 bytes (design §2 non-goal beyond), padded inside the seal so
+    // every wire blob is exactly Crypto.WIRE_LEN. The transport owns this value (kickoff Q2).
+    private val _maxPlaintext = MutableStateFlow(Crypto.PLAINTEXT_CAP)
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     @Volatile private var pendingIdHex: String? = null
 
     private val meshStore = MeshStore()
-    private var transport: MeshTransport? = null
+    @Volatile private var transport: MeshTransport? = null
+    private val lifecycleLock = Any()   // serializes transport start/stop across IO coroutines + the BT receiver
     private val ID_LEN = 32   // contactId / content-address length
     // ids I decrypted (mine) vs ids I only relay (blind) — carrying = relayed-blind count (design §4)
     private val openedIds = ConcurrentHashMap.newKeySet<String>()
     private val relayedIds = ConcurrentHashMap.newKeySet<String>()
     private val messages = ConcurrentHashMap<String, Message>()
+
+    /**
+     * V3: live radio-path transitions. ACTION_STATE_CHANGED is a protected system broadcast
+     * (like the SCREEN_* actions MeshService listens for), so the plain 2-arg register is correct
+     * and exempt from the API-34 exported-flag requirement.
+     */
+    private val btStateRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            // Radio lifecycle touches the keystore + BLE stack, so run it off the main thread
+            // (avoids an ANR when Bluetooth flips) and under lifecycleLock (serialize with
+            // start/pause). MutableStateFlow writes are thread-safe from any thread.
+            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                android.bluetooth.BluetoothAdapter.STATE_OFF -> scope.launch(Dispatchers.IO) {
+                    synchronized(lifecycleLock) {
+                        if (transport != null) {                       // running → radio yanked
+                            transport?.stop(); transport = null
+                            _nearby.value = 0
+                            _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+                            _meshState.value = MeshState.DEGRADED
+                        }
+                    }
+                }
+                android.bluetooth.BluetoothAdapter.STATE_ON -> scope.launch(Dispatchers.IO) {
+                    if (_meshState.value == MeshState.DEGRADED) startTransport()   // auto-recover (self-locks)
+                }
+            }
+        }
+    }
+
+    init {
+        ctx.applicationContext.registerReceiver(
+            btStateRx,
+            android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+        )
+    }
 
     // ---------------- lifecycle ----------------
 
@@ -106,47 +146,54 @@ class RealMeshController(
     }
 
     private fun startTransport() {
-        if (transport != null) return
-        if (!com.polleneus.client.system.Perms.ble(ctx)) {
-            // Fresh installs reach here before the runtime grant: no radio, no transport.
-            // PAUSED is the honest state — the home strip's resume retries once granted.
-            Log.w("PN-CTRL", "transport not started — BLE permissions not granted")
-            _meshState.value = MeshState.PAUSED
-            return
-        }
-        val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) {
-            // X5 degraded-signal guard: bluetooth off = no radio. PAUSED is honest (home
-            // names the reason from the real adapter state); resume retries once it's on.
-            Log.w("PN-CTRL", "transport not started — bluetooth is off")
-            _meshState.value = MeshState.PAUSED
-            return
-        }
-        val me = identityStore.load()
-        val t = MeshTransport(
-            ctx, meshStore, me, Crypto.contactId(me),
-            onBlob = { idHex, wire -> onBlobReceived(idHex, wire) },
-            onPeers = { n ->
-                _nearby.value = n
-                if (_meshState.value != MeshState.PAUSED) {
-                    _meshState.value = if (n > 0) MeshState.RELAYING else MeshState.LISTENING
-                }
-            },
-            onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
-        )
-        t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
-        transport = t
-        t.start()
-        _meshState.value = MeshState.LISTENING
-        // periodic TTL sweep — faded blobs leave the store and tick the activity log
-        scope.launch(Dispatchers.IO) {
-            while (transport != null) {
-                kotlinx.coroutines.delay(30_000)
-                val dead = meshStore.sweep(System.currentTimeMillis())
-                if (dead.isNotEmpty()) {
-                    dead.forEach { relayedIds.remove(it); openedIds.remove(it); messages.remove(it) }
-                    refreshCounts(); republishInbox()
-                    _activity.emit(LocalEvent.Faded(Instant.now(), dead.size))
+        synchronized(lifecycleLock) {
+            if (transport != null) return
+            if (!com.polleneus.client.system.Perms.ble(ctx)) {
+                // Fresh install pre-grant, or the human revoked at the OS level. The human's intent
+                // is ON — this is DEGRADED, not PAUSED (V3 contract amendment).
+                Log.w("PN-CTRL", "transport not started — BLE permissions not granted")
+                _degradedReason.value = DegradedReason.PERMISSION_MISSING
+                _meshState.value = MeshState.DEGRADED
+                return
+            }
+            val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+            if (adapter == null || !adapter.isEnabled) {
+                // Bluetooth is off: the human wants the mesh on but the radio path is unavailable.
+                // DEGRADED names the reason; the btStateRx receiver auto-recovers when it returns.
+                Log.w("PN-CTRL", "transport not started — bluetooth is off")
+                _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+                _meshState.value = MeshState.DEGRADED
+                return
+            }
+            val me = identityStore.load()
+            val t = MeshTransport(
+                ctx, meshStore, me, Crypto.contactId(me),
+                onBlob = { idHex, wire -> onBlobReceived(idHex, wire) },
+                onPeers = { n ->
+                    _nearby.value = n
+                    // Don't let a late peer-count callback resurrect RELAYING/LISTENING over a
+                    // deliberate PAUSED or an involuntary DEGRADED (radio actually down) — V3 honesty.
+                    if (_meshState.value != MeshState.PAUSED && _meshState.value != MeshState.DEGRADED) {
+                        _meshState.value = if (n > 0) MeshState.RELAYING else MeshState.LISTENING
+                    }
+                },
+                onPairing = { e -> onCeremonyEvent(e) },   // V1: ceremony now rides the mesh transport
+            )
+            t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
+            transport = t
+            t.start()
+            _degradedReason.value = null        // radio path is up — clear any prior DEGRADED reason
+            _meshState.value = MeshState.LISTENING
+            // periodic TTL sweep — faded blobs leave the store and tick the activity log
+            scope.launch(Dispatchers.IO) {
+                while (transport != null) {
+                    kotlinx.coroutines.delay(30_000)
+                    val dead = meshStore.sweep(System.currentTimeMillis())
+                    if (dead.isNotEmpty()) {
+                        dead.forEach { relayedIds.remove(it); openedIds.remove(it); messages.remove(it) }
+                        refreshCounts(); republishInbox()
+                        _activity.emit(LocalEvent.Faded(Instant.now(), dead.size))
+                    }
                 }
             }
         }
@@ -154,8 +201,9 @@ class RealMeshController(
 
     override fun pause() {
         setPairingMode(false)
-        transport?.stop(); transport = null
+        synchronized(lifecycleLock) { transport?.stop(); transport = null }
         _nearby.value = 0
+        _degradedReason.value = null        // PAUSED = human intent; carries no reason
         _meshState.value = MeshState.PAUSED
     }
 
@@ -287,8 +335,9 @@ class RealMeshController(
         val myId = Crypto.contactId(me)                       // 32B
         val split = Crypto.splitBundle(rec.peerBundle)         // [mlkemPub, x25519Pub]
 
-        // inner plaintext = sender_contact_id(32) ‖ text — recipient learns the claimed sender on open
-        val inner = myId + bytes
+        // inner plaintext = sender_contact_id(32) ‖ len ‖ text ‖ zeros — fixed-size (V5): no
+        // message-length signal on the wire; recipient learns the claimed sender on open.
+        val inner = Crypto.padInner(myId, bytes)
         val sealed = Crypto.seal(split[0], split[1], inner)
         val tag = Crypto.senderTag(Crypto.kAuth(rec.kPair), sealed)  // outer EtM sender-auth
         val bodyWire = sealed + tag
@@ -297,7 +346,11 @@ class RealMeshController(
         val wire = Crypto.withTtlHeader(creationMs, ttlMs, bodyWire)
         val id = MeshStore.hex(MeshStore.sha256(wire))
 
-        meshStore.add(id, wire, creationMs + ttl.toMillis())
+        if (!meshStore.add(id, wire, creationMs + ttl.toMillis())) {
+            // Accept-then-evict bounced our own release: the buffer is full of younger traffic.
+            // Honest refusal beats claiming "Released" for a blob no radio will ever see.
+            return ReleaseResult.Refused("the mesh buffer is full — try again in a moment")
+        }
         openedIds.add(id)   // I authored it; it is not a relayed-blind carry
         refreshCounts()
         transport?.kick()
@@ -313,7 +366,7 @@ class RealMeshController(
         val expiry = validateWire(id, wire, now) ?: run {
             meshStore.rememberExpired(idHex); return false
         }
-        if (!meshStore.add(idHex, wire, expiry)) return false   // dup
+        if (!meshStore.add(idHex, wire, expiry)) return false   // dup or evicted-on-arrival (too old for a full buffer)
 
         // strip TTL header, split the outer tag, trial-open
         val bodyW = wire.copyOfRange(Crypto.TTL_HDR_LEN, wire.size)
@@ -325,10 +378,11 @@ class RealMeshController(
         }
         val me = identityStore.load()
         val pt = Crypto.open(me, sealed)
-        if (pt != null && pt.size >= ID_LEN) {
-            val sid = pt.copyOfRange(0, ID_LEN)
+        val parts = if (pt != null) Crypto.unpadInner(pt) else null
+        if (parts != null) {
+            val sid = parts[0]
             val claimedHex = MeshStore.hex(sid)
-            val text = String(pt, ID_LEN, pt.size - ID_LEN, Charsets.UTF_8)
+            val text = String(parts[1], Charsets.UTF_8)
             val rec = contactStore.all().find { it.idHex == claimedHex }
             val verified = rec != null && tag != null &&
                 runCatching { Crypto.verifySenderTag(Crypto.kAuth(rec.kPair), sealed, tag) }.getOrDefault(false)
@@ -372,7 +426,7 @@ class RealMeshController(
     override fun panicWipe() {
         scope.launch(Dispatchers.IO) {
             setPairingMode(false)
-            transport?.stop(); transport = null
+            synchronized(lifecycleLock) { transport?.stop(); transport = null }
             meshStore.wipe(); openedIds.clear(); relayedIds.clear(); messages.clear()
             identityStore.panicWipe()      // wrap-key first (H4 contract), then file overwrite+delete
             contactStore.panicWipe()
@@ -382,6 +436,7 @@ class RealMeshController(
             _carrying.value = 0
             _nearby.value = 0
             _deviceKey.value = ""          // NOTHING STORED
+            _degradedReason.value = null
             _meshState.value = MeshState.PAUSED
             // The order above is the X4 DoD evidence: VAULT wrap-key deleted → identity
             // wiped → contacts wiped → this line. Verified in logcat on hardware.

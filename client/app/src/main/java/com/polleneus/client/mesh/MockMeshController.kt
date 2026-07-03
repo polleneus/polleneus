@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.polleneus.client.mesh.crypto.Crypto
 import java.time.Duration
 import java.time.Instant
 
@@ -22,6 +23,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
 
     private val _meshState = MutableStateFlow(MeshState.PAUSED)
     override val meshState: StateFlow<MeshState> = _meshState.asStateFlow()
+
+    override val degradedReason: StateFlow<DegradedReason?> = MutableStateFlow(null).asStateFlow()
 
     private val _nearby = MutableStateFlow(0)
     override val nearbyDevices: StateFlow<Int> = _nearby.asStateFlow()
@@ -80,7 +83,7 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     )
     override val inbox: StateFlow<List<Message>> = _inbox.asStateFlow()
 
-    private val _maxPlaintext = MutableStateFlow(2048) // Q2 placeholder — transport owns the real value
+    private val _maxPlaintext = MutableStateFlow(Crypto.PLAINTEXT_CAP) // Q2: mirrors the transport-owned real cap
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     private var script: Job? = null

@@ -67,11 +67,15 @@ jobs:
         working-directory: client-ios
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (SHA-pinned, supply-chain)
-      # Xcode pin (I1 DoD / ID6): recorded HERE, matches the dev machine (26.2 / 17C52). If the
+      # Xcode pin (I1 DoD / ID6): recorded HERE, matches the dev machine (Xcode 26.2). If the
       # runner image drops this version the job fails loudly and the pin is bumped deliberately —
-      # never silently floated to "latest".
+      # never silently floated to "latest". The grep asserts the selected toolchain really is
+      # 26.2, not just that the path existed.
       - name: Pin Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app && xcodebuild -version
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app
+          xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 26.2' || { echo 'Xcode pin mismatch' >&2; exit 1; }
       - name: Identity-hygiene gate (ID6)
         run: sh scripts/identity-hygiene.sh
       # Debug + Simulator ONLY; CODE_SIGNING_ALLOWED=NO — no signing identity exists in CI, by
@@ -80,6 +84,7 @@ jobs:
       - name: Build + unit tests (Simulator, unsigned)
         run: |
           DEVICE=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone [^(]*\)(.*/\1/p' | head -n 1 | sed 's/ *$//')
+          [ -n "$DEVICE" ] || { echo 'no iPhone simulator on this runner image' >&2; xcrun simctl list devices; exit 1; }
           echo "using simulator: $DEVICE"
           xcodebuild test -project Polleneus.xcodeproj -scheme Polleneus \
             -destination "platform=iOS Simulator,name=$DEVICE" \

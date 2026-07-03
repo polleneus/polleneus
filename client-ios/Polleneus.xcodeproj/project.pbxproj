@@ -137,7 +137,6 @@
 				};
 			};
 			buildConfigurationList = 0C0E10000000000000000099 /* Build configuration list for PBXProject "Polleneus" */;
-			compatibilityVersion = "Xcode 15.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (

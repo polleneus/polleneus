@@ -35,7 +35,10 @@ struct CopyLawTests {
     ]
 
     private static func bannedRegexes() -> [Regex<AnyRegexOutput>] {
-        bannedPatterns.map { try! Regex($0).ignoresCase() }
+        // .simple word boundaries: Swift Regex defaults \b to Unicode UAX #29, under which
+        // e.g. "state:online" and "delivery's" would NOT match — Kotlin/Java's \b would.
+        // Parity with the Android gate requires the simple (\w/\W) semantics.
+        bannedPatterns.map { try! Regex($0).ignoresCase().wordBoundaryKind(.simple) }
     }
 
     /// Honest negations / required disclosures, allowed by exact phrase AND file — an
@@ -49,9 +52,13 @@ struct CopyLawTests {
         try #require(FileManager.default.fileExists(atPath: root.path),
                      "app source root not found — the gate must fail loudly, never skip silently")
 
+        let files = try Self.swiftFiles(under: root)
+        try #require(!files.isEmpty,
+                     "no Swift files found under the app source root — the gate scanned nothing")
+
         let banned = Self.bannedRegexes()
         var violations: [String] = []
-        for file in try Self.swiftFiles(under: root) {
+        for file in files {
             let allowedHere = Self.allowedPhrases.filter { $0.file == file.lastPathComponent }.map(\.phrase)
             let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
             for (i, line) in lines.enumerated() {
@@ -76,7 +83,10 @@ struct CopyLawTests {
         // Android's gate, when OnboardingFlow.swift lands.
         let root = Self.sourceRoot()
         try #require(FileManager.default.fileExists(atPath: root.path))
-        let hits = try Self.swiftFiles(under: root)
+        let files = try Self.swiftFiles(under: root)
+        try #require(!files.isEmpty,
+                     "no Swift files found under the app source root — the gate scanned nothing")
+        let hits = try files
             .filter { try String(contentsOf: $0, encoding: .utf8)
                 .contains("What you say, and who you say it to, are hidden.") }
             .map(\.lastPathComponent)
@@ -88,9 +98,10 @@ struct CopyLawTests {
 
     /// String literals on one line; ignores line/doc/block-comment lines (comments may quote
     /// banned words while explaining why they're banned). Deliberate parity with the Kotlin
-    /// scanner: multi-line and raw literals are not parsed, and text after "//" is dropped even
-    /// inside a literal — app copy therefore lives in plain one-line literals; a style change
-    /// here is a gate change on BOTH platforms, reviewed together.
+    /// scanner: multi-line ("""…""") literal bodies are not parsed (raw #"…"# bodies are caught
+    /// incidentally by the quote regex), and text after "//" is dropped even inside a literal —
+    /// app copy therefore lives in plain one-line literals; a style change here is a gate change
+    /// on BOTH platforms, reviewed together.
     private static func stringLiterals(in line: String) -> [String] {
         let t = line.drop(while: { $0 == " " || $0 == "\t" })
         if t.hasPrefix("//") || t.hasPrefix("*") || t.hasPrefix("/*") { return [] }

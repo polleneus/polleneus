@@ -24,6 +24,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     private val _meshState = MutableStateFlow(MeshState.PAUSED)
     override val meshState: StateFlow<MeshState> = _meshState.asStateFlow()
 
+    override val degradedReason: StateFlow<DegradedReason?> = MutableStateFlow(null).asStateFlow()
+
     private val _nearby = MutableStateFlow(0)
     override val nearbyDevices: StateFlow<Int> = _nearby.asStateFlow()
 

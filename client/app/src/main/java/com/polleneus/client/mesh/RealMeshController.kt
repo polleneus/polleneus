@@ -44,6 +44,9 @@ class RealMeshController(
     private val _meshState = MutableStateFlow(MeshState.PAUSED)
     override val meshState: StateFlow<MeshState> = _meshState.asStateFlow()
 
+    private val _degradedReason = MutableStateFlow<DegradedReason?>(null)
+    override val degradedReason: StateFlow<DegradedReason?> = _degradedReason.asStateFlow()
+
     private val _nearby = MutableStateFlow(0)          // real mesh discovery lands in X3
     override val nearbyDevices: StateFlow<Int> = _nearby.asStateFlow()
 
@@ -83,6 +86,34 @@ class RealMeshController(
     private val relayedIds = ConcurrentHashMap.newKeySet<String>()
     private val messages = ConcurrentHashMap<String, Message>()
 
+    /**
+     * V3: live radio-path transitions. ACTION_STATE_CHANGED is a protected system broadcast
+     * (like the SCREEN_* actions MeshService listens for), so the plain 2-arg register is correct
+     * and exempt from the API-34 exported-flag requirement.
+     */
+    private val btStateRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                android.bluetooth.BluetoothAdapter.STATE_OFF ->
+                    if (transport != null) {                       // running → radio yanked
+                        transport?.stop(); transport = null
+                        _nearby.value = 0
+                        _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+                        _meshState.value = MeshState.DEGRADED
+                    }
+                android.bluetooth.BluetoothAdapter.STATE_ON ->
+                    if (_meshState.value == MeshState.DEGRADED) startTransport()   // auto-recover
+            }
+        }
+    }
+
+    init {
+        ctx.applicationContext.registerReceiver(
+            btStateRx,
+            android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+        )
+    }
+
     // ---------------- lifecycle ----------------
 
     override fun start() {
@@ -109,18 +140,20 @@ class RealMeshController(
     private fun startTransport() {
         if (transport != null) return
         if (!com.polleneus.client.system.Perms.ble(ctx)) {
-            // Fresh installs reach here before the runtime grant: no radio, no transport.
-            // PAUSED is the honest state — the home strip's resume retries once granted.
+            // Fresh install pre-grant, or the human revoked at the OS level. The human's intent
+            // is ON — this is DEGRADED, not PAUSED (V3 contract amendment).
             Log.w("PN-CTRL", "transport not started — BLE permissions not granted")
-            _meshState.value = MeshState.PAUSED
+            _degradedReason.value = DegradedReason.PERMISSION_MISSING
+            _meshState.value = MeshState.DEGRADED
             return
         }
         val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
         if (adapter == null || !adapter.isEnabled) {
-            // X5 degraded-signal guard: bluetooth off = no radio. PAUSED is honest (home
-            // names the reason from the real adapter state); resume retries once it's on.
+            // Bluetooth is off: the human wants the mesh on but the radio path is unavailable.
+            // DEGRADED names the reason; the btStateRx receiver auto-recovers when it returns.
             Log.w("PN-CTRL", "transport not started — bluetooth is off")
-            _meshState.value = MeshState.PAUSED
+            _degradedReason.value = DegradedReason.BLUETOOTH_OFF
+            _meshState.value = MeshState.DEGRADED
             return
         }
         val me = identityStore.load()
@@ -138,6 +171,7 @@ class RealMeshController(
         t.debugTamperReveal = debugTamper   // debug-only; false in every shipping path
         transport = t
         t.start()
+        _degradedReason.value = null        // radio path is up — clear any prior DEGRADED reason
         _meshState.value = MeshState.LISTENING
         // periodic TTL sweep — faded blobs leave the store and tick the activity log
         scope.launch(Dispatchers.IO) {
@@ -157,6 +191,7 @@ class RealMeshController(
         setPairingMode(false)
         transport?.stop(); transport = null
         _nearby.value = 0
+        _degradedReason.value = null        // PAUSED = human intent; carries no reason
         _meshState.value = MeshState.PAUSED
     }
 
@@ -385,6 +420,7 @@ class RealMeshController(
             _carrying.value = 0
             _nearby.value = 0
             _deviceKey.value = ""          // NOTHING STORED
+            _degradedReason.value = null
             _meshState.value = MeshState.PAUSED
             // The order above is the X4 DoD evidence: VAULT wrap-key deleted → identity
             // wiped → contacts wiped → this line. Verified in logcat on hardware.

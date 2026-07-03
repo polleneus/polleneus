@@ -20,8 +20,15 @@ interface MeshController {
     fun pause()
     fun resume()
 
-    /** RELAYING = active, ≥1 nearby · LISTENING = active, alone (a working state) · PAUSED */
+    /**
+     * RELAYING = active, ≥1 nearby · LISTENING = active, alone (a working state) ·
+     * PAUSED = the human chose off · DEGRADED = the human wants the mesh on but the radio
+     * path is unavailable (see degradedReason); recovery is automatic.
+     */
     val meshState: StateFlow<MeshState>
+
+    /** Names why the mesh is DEGRADED; null in every other state. */
+    val degradedReason: StateFlow<DegradedReason?>
 
     /** Radio fact. Copy law: "devices", never "people". */
     val nearbyDevices: StateFlow<Int>
@@ -68,7 +75,10 @@ interface MeshController {
     fun panicWipe()
 }
 
-enum class MeshState { RELAYING, LISTENING, PAUSED }
+enum class MeshState { RELAYING, LISTENING, PAUSED, DEGRADED }
+
+/** Why the mesh is DEGRADED. Null whenever meshState != DEGRADED. */
+enum class DegradedReason { BLUETOOTH_OFF, PERMISSION_MISSING }
 
 enum class TrustState { PENDING, VERIFIED }
 

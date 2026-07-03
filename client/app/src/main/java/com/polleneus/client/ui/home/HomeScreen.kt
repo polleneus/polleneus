@@ -40,6 +40,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.polleneus.client.mesh.DegradedReason
 import com.polleneus.client.mesh.LocalEvent
 import com.polleneus.client.mesh.MeshController
 import com.polleneus.client.mesh.MeshState
@@ -68,6 +69,7 @@ fun HomeScreen(
     onPanic: () -> Unit = {},
 ) {
     val state by controller.meshState.collectAsState()
+    val degradedReason by controller.degradedReason.collectAsState()
     val nearby by controller.nearbyDevices.collectAsState()
     val carrying by controller.carryingCount.collectAsState()
     val key by controller.deviceKey.collectAsState()
@@ -124,8 +126,12 @@ fun HomeScreen(
                             MeshState.RELAYING -> "Relaying"
                             MeshState.LISTENING -> "Listening"
                             MeshState.PAUSED -> "Paused"
+                            MeshState.DEGRADED -> when (degradedReason) {
+                                DegradedReason.PERMISSION_MISSING -> "Permission needed"
+                                else -> "Bluetooth off"
+                            }
                         },
-                        color = if (paused) Pn.Accent else Pn.Ink,
+                        color = if (paused || state == MeshState.DEGRADED) Pn.Accent else Pn.Ink,
                     )
                     Spacer(Modifier.height(8.dp))
                     TFoot(
@@ -133,13 +139,15 @@ fun HomeScreen(
                             MeshState.RELAYING -> "store·carry·forward / no servers"
                             MeshState.LISTENING -> "no servers to reach — only other phones"
                             MeshState.PAUSED -> "not carrying · not receiving · not relaying"
+                            MeshState.DEGRADED -> "not carrying · not receiving · not relaying"
                         },
                         color = Pn.InkFaint,
                     )
                 }
                 Radar(
-                    nodes = if (paused) 0 else nearby,
-                    sweeping = !paused,
+                    // DEGRADED = no radio: don't sweep or imply scanning (V3 honesty).
+                    nodes = if (paused || state == MeshState.DEGRADED) 0 else nearby,
+                    sweeping = !paused && state != MeshState.DEGRADED,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 14.dp).size(112.dp),
                 )
             }

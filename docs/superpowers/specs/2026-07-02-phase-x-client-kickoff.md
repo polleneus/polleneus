@@ -62,7 +62,8 @@ anything not exposed here is invisible to the UI by construction.
 interface MeshController {
     // lifecycle
     fun start(); fun pause(); fun resume()
-    val meshState: StateFlow<MeshState>        // RELAYING | LISTENING | PAUSED
+    val meshState: StateFlow<MeshState>        // RELAYING | LISTENING | PAUSED | DEGRADED
+    val degradedReason: StateFlow<DegradedReason?>  // BLUETOOTH_OFF | PERMISSION_MISSING; null unless DEGRADED
     val nearbyDevices: StateFlow<Int>          // radio fact — "devices", never "people"
     val carryingCount: StateFlow<Int>          // relayed-blind blobs held for others
     val activity: SharedFlow<LocalEvent>       // Relayed | PickedUp | Faded — device-local facts only
@@ -94,7 +95,11 @@ interface MeshController {
 **Load-bearing semantics (normative):**
 
 - `RELAYING` = active with ≥1 nearby; `LISTENING` = active and alone (a working state, not an
-  error); `PAUSED` = duty cycler stopped.
+  error); `PAUSED` = duty cycler stopped **by the human's choice**.
+- `DEGRADED` = the human wants the mesh on but the radio path is unavailable
+  (`degradedReason`: bluetooth off / permission missing); recovery is automatic when the path
+  returns. `PAUSED` remains exclusively the human's choice. *(Amended 2026-07-03, V3 — the two
+  conditions previously collapsed into PAUSED with a home-tile hint, hiding a real transition.)*
 - **There is no delivery/read concept in the contract at all.** Its absence is deliberate and
   normative — a future field cannot be added without amending this spec (and it would violate
   brief §4). Local hints (`PickedUp`) are device-local facts, never delivery proof.

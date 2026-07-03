@@ -18,18 +18,23 @@ exchange a message, and the network keeps working as things degrade.
 5. **`spike/LAB.md`** (local) — the hardware lab + BLE spike: devices, build toolchain, adb, test gotchas,
    measured results.
 
-## Current state (as of 2026-07-02)
+## Current state (as of 2026-07-03)
 - The **P0–P6 simulator/spec campaign is DONE**, and **Phase T (hardware transport) is done** — the BLE
   flooding/relay mesh + screen-off duty cycler are validated on real phones.
 - Now in **Phase X→V (the client + pre-audit hardening):** the real Android app lives in `client/`
-  (Gradle+Compose, "Field Instrument" design system). Milestones **X1–X5 are merged**, and the pre-audit
-  **V-list is well underway** — pocket operation (V2), nearby-count decay (V8), and the **unification of
-  pairing + mesh onto one GATT service (V1, which also root-fixed the advertiser-churn V9)** are all
-  merged and hardware-verified, including the pairing ceremony's tamper-reject path. The lab fleet is
-  three real client nodes (S21U, Tab A9+, S10+).
-- **Owed before the B1 audit:** client multi-hop re-demo, a fuller MITM harness, deep-Doze soak, a couple
-  of smaller contract/UX items, and a moderated usability pass. The authoritative live status + full
-  pre-audit list lives in the local `spike/PROJECT-RUNBOOK.md` and `docs/superpowers/phase-v-prep.md`.
+  (Gradle+Compose, "Field Instrument" design system). Milestones **X1–X5 are merged**, and **all of the
+  pre-audit V-list CODE items are now merged** — pocket operation (V2), nearby-count decay (V8), the
+  **unification of pairing + mesh onto one GATT service (V1, which also root-fixed the advertiser-churn
+  V9)**, and — via **PR #67 (2026-07-03)** — the **DEGRADED radio state (V3), pairing-slot arbitration
+  (V4), fixed-size 1525-B wire blobs + 255-B cap + 7-day TTL ceiling (V5), and the modeled
+  oldest-by-creation eviction policy (V7)**. #67's in-loop adversarial review caught **10 real defects**
+  (a pairing-slot hijack, an OOM-under-flood, DEGRADED honesty leaks) — all fixed and re-verified before
+  merge. The lab fleet is three real client nodes (S21U, Tab A9+, S10+).
+- **Owed before the B1 audit (now hardware-bound):** the **Phase-B on-fleet demo runway** — client
+  multi-hop re-demo (V6), re-pair-without-restart (V4 DoD), the live BT-toggle DEGRADED transition
+  (V3 DoD), a fuller MITM identity-swap harness, a deep-Doze soak, and a both-dark window hop — plus a
+  moderated usability pass. The authoritative live status + full pre-audit list lives in the local
+  `spike/PROJECT-RUNBOOK.md` and `docs/superpowers/phase-v-prep.md`.
 - **No installable app ships before B1 (independent security audit).**
 
 ## How to work in this project

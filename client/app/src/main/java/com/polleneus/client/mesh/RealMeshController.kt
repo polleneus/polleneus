@@ -68,8 +68,9 @@ class RealMeshController(
     private val _inbox = MutableStateFlow<List<Message>>(emptyList())
     override val inbox: StateFlow<List<Message>> = _inbox.asStateFlow()
 
-    // sealed-blob plaintext cap: X-Wing/AEAD overhead leaves room under a comfortable wire size.
-    private val _maxPlaintext = MutableStateFlow(2048)
+    // V5: the real cap — 255 UTF-8 bytes (design §2 non-goal beyond), padded inside the seal so
+    // every wire blob is exactly Crypto.WIRE_LEN. The transport owns this value (kickoff Q2).
+    private val _maxPlaintext = MutableStateFlow(Crypto.PLAINTEXT_CAP)
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     @Volatile private var pendingIdHex: String? = null
@@ -287,8 +288,9 @@ class RealMeshController(
         val myId = Crypto.contactId(me)                       // 32B
         val split = Crypto.splitBundle(rec.peerBundle)         // [mlkemPub, x25519Pub]
 
-        // inner plaintext = sender_contact_id(32) ‖ text — recipient learns the claimed sender on open
-        val inner = myId + bytes
+        // inner plaintext = sender_contact_id(32) ‖ len ‖ text ‖ zeros — fixed-size (V5): no
+        // message-length signal on the wire; recipient learns the claimed sender on open.
+        val inner = Crypto.padInner(myId, bytes)
         val sealed = Crypto.seal(split[0], split[1], inner)
         val tag = Crypto.senderTag(Crypto.kAuth(rec.kPair), sealed)  // outer EtM sender-auth
         val bodyWire = sealed + tag
@@ -325,10 +327,11 @@ class RealMeshController(
         }
         val me = identityStore.load()
         val pt = Crypto.open(me, sealed)
-        if (pt != null && pt.size >= ID_LEN) {
-            val sid = pt.copyOfRange(0, ID_LEN)
+        val parts = if (pt != null) Crypto.unpadInner(pt) else null
+        if (parts != null) {
+            val sid = parts[0]
             val claimedHex = MeshStore.hex(sid)
-            val text = String(pt, ID_LEN, pt.size - ID_LEN, Charsets.UTF_8)
+            val text = String(parts[1], Charsets.UTF_8)
             val rec = contactStore.all().find { it.idHex == claimedHex }
             val verified = rec != null && tag != null &&
                 runCatching { Crypto.verifySenderTag(Crypto.kAuth(rec.kPair), sealed, tag) }.getOrDefault(false)

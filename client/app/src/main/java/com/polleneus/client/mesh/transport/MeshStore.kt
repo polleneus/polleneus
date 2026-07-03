@@ -16,9 +16,12 @@ class MeshStore {
         const val ID_LEN = 32
         const val MAX_BLOBS = 2000
         const val MAX_BYTES = 64L * 1024 * 1024
-        // TTL bounds (ms): 1 minute .. 30 days, matching the spike's accepted range.
+        // TTL bounds (ms): 1 minute .. 7 days. The 7-day ceiling is the design invariant-5 cap on a
+        // signed absolute TTL; honest nodes reject over-cap blobs as malformed (anti-immortality).
+        // (Was 30 d — a client-vs-spec mismatch found 2026-07-03; the wider window let a modified
+        // client inject 4x-spec-lifetime blobs that honest nodes would carry.)
         const val MIN_TTL_MS = 60_000L
-        const val MAX_TTL_MS = 30L * 24 * 60 * 60 * 1000
+        const val MAX_TTL_MS = 7L * 24 * 60 * 60 * 1000
         const val MAX_FUTURE_SKEW_MS = 5L * 60 * 1000
 
         fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
@@ -82,7 +85,7 @@ class MeshStore {
  * Returns the absolute expiry (creationMs+ttl) if acceptable, or null to drop.
  */
 fun validateWire(id: ByteArray, wire: ByteArray, now: Long): Long? {
-    if (wire.size < Crypto.TTL_HDR_LEN) return null
+    if (wire.size != Crypto.WIRE_LEN) return null     // uniform soup: one fixed blob length (V5)
     if (!MessageDigest.isEqual(MeshStore.sha256(wire), id)) return null  // id != SHA-256(wire)
     val creationMs = Crypto.ttlCreationMs(wire)
     val ttlMs = Crypto.ttlTtlMs(wire).toLong() and 0xffffffffL

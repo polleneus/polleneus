@@ -169,9 +169,34 @@ class MeshTransport(
      */
     @Volatile var debugTamperReveal = false
 
-    /** The bundle to send at REVEAL: the real one, or a tampered copy under the debug hook. */
+    /**
+     * DEBUG-ONLY MITM harness (commit-CONSISTENT identity substitution): commit AND reveal a
+     * session-random decoy bundle, and derive K_pair / SAS under the decoy identity. Every
+     * cryptographic check passes BY DESIGN — the SAS human comparison is the defense this proves.
+     * The ceremony completes cleanly but the SAS diverges from the honest pairing's SAS. Never true
+     * in a shipping path (MainActivity only reads its intent extra under a debuggable build).
+     */
+    @Volatile var debugMitmSwap = false
+
+    /**
+     * Decoy identity — random ONCE per radio session (transport lifetime), not per ceremony — used
+     * ONLY while debugMitmSwap is armed. Realized lazily on first armed use, so an unarmed shipping
+     * build never pays the keygen and never holds a decoy in memory. It is a fully self-consistent
+     * identity: the whole point of a commit-CONSISTENT swap is that every cryptographic check still
+     * passes; only the SAS diverges from honest.
+     */
+    private val decoyIdentity: Crypto.Identity by lazy { Crypto.randomIdentity() }
+    private val decoyBundle: ByteArray by lazy { Crypto.bundle(decoyIdentity) }
+
+    /** The identity the pairing crypto runs under: the decoy when the MITM harness is armed. */
+    private fun effIdentity(): Crypto.Identity = if (debugMitmSwap) decoyIdentity else identity
+    /** The bundle to COMMIT to / compute the SAS over: the decoy when the MITM harness is armed. */
+    private fun effBundle(): ByteArray =
+        harnessBundles(myBundle, debugTamperReveal, debugMitmSwap) { decoyBundle }.first
+
+    /** The bundle to send at REVEAL: decoy under swap, byte-flipped under tamper (see harnessBundles). */
     private fun revealBundle(): ByteArray =
-        if (debugTamperReveal) myBundle.copyOf().also { it[0] = (it[0] + 1).toByte() } else myBundle
+        harnessBundles(myBundle, debugTamperReveal, debugMitmSwap) { decoyBundle }.second
 
     // ---- duty-cycler state (mesh-handler thread unless noted) ----
     @Volatile private var screenOn = true           // written by screenRx (main) + start() seed
@@ -881,7 +906,7 @@ class MeshTransport(
                     ?: return@post pairFail("peer has no pairing characteristic")
                 pcReasm = PairReasm(); pcStage = 0
                 pcPeerCommit = null; pcPeerBundle = null; pcKpair = null
-                pcSendMsg(g, chr, R_COMMIT, Crypto.commit(myBundle))   // stage 0: our COMMIT
+                pcSendMsg(g, chr, R_COMMIT, Crypto.commit(effBundle()))   // stage 0: our COMMIT
             }
         }
         override fun onCharacteristicWrite(g: BluetoothGatt, chr: BluetoothGattCharacteristic, status: Int) {
@@ -933,9 +958,9 @@ class MeshTransport(
             }
             2 -> { // got CT
                 val pb = pcPeerBundle ?: return pairFail("state error")
-                val ss = try { Crypto.kemDecapsulate(identity, msg) } catch (e: Exception) { return pairFail("decapsulation failed") }
+                val ss = try { Crypto.kemDecapsulate(effIdentity(), msg) } catch (e: Exception) { return pairFail("decapsulation failed") }
                 val peerX = Crypto.splitBundle(pb)[1]
-                val k = try { Crypto.deriveKpairPq(identity, peerX, ss) } catch (e: Exception) { return pairFail("key derivation failed: ${e.message}") }
+                val k = try { Crypto.deriveKpairPq(effIdentity(), peerX, ss) } catch (e: Exception) { return pairFail("key derivation failed: ${e.message}") }
                 pcKpair = k
                 pcStage = 3
                 pcSendMsg(g, chr, R_KC, Crypto.kc(k, "I"))
@@ -945,7 +970,7 @@ class MeshTransport(
                 val pb = pcPeerBundle ?: return pairFail("state error")
                 if (!Crypto.verifyKc(k, "R", msg)) return pairSecurityAbort("key confirmation failed — keys diverged")
                 ceremonyRunning = false; centralBusy = false
-                val sas = Crypto.sasOverBundles(myBundle, pb)
+                val sas = Crypto.sasOverBundles(effBundle(), pb)
                 Log.i(TAG, "PAIR ceremony complete (initiator) sas=$sas")
                 onPairing(PairEvent.KcVerified(contactHex(pb), pb, k, pq = true, sas = sas))
                 try { g.disconnect(); g.close() } catch (_: Exception) {}
@@ -1016,7 +1041,7 @@ class MeshTransport(
                 s.peerCommit = msg
                 if (!ceremonyRunning) { ceremonyRunning = true; armCeremonyTimeout() }
                 s.stage = 1
-                pairServerQueue(s, R_COMMIT, Crypto.commit(myBundle))
+                pairServerQueue(s, R_COMMIT, Crypto.commit(effBundle()))
             }
             1 -> { // REVEAL — verify against the commitment BEFORE trusting the bundle
                 if (!Crypto.verifyCommit(msg, s.peerCommit)) {
@@ -1050,7 +1075,7 @@ class MeshTransport(
         fresh.peerCommit = msg
         if (!ceremonyRunning) { ceremonyRunning = true; armCeremonyTimeout() }
         fresh.stage = 1
-        pairServerQueue(fresh, R_COMMIT, Crypto.commit(myBundle))
+        pairServerQueue(fresh, R_COMMIT, Crypto.commit(effBundle()))
     }
 
     private fun onPairServerRead(d: BluetoothDevice, reqId: Int) {
@@ -1075,7 +1100,7 @@ class MeshTransport(
                 val mlkemPub = Crypto.splitBundle(pb)[0]
                 val enc = try { Crypto.kemEncapsulateTo(mlkemPub) } catch (e: Exception) { return pairFail("encapsulation failed") }
                 val peerX = Crypto.splitBundle(pb)[1]
-                s.kPair = try { Crypto.deriveKpairPq(identity, peerX, enc.ss) } catch (e: Exception) { return pairFail("key derivation failed: ${e.message}") }
+                s.kPair = try { Crypto.deriveKpairPq(effIdentity(), peerX, enc.ss) } catch (e: Exception) { return pairFail("key derivation failed: ${e.message}") }
                 pairServerQueue(s, R_CT, enc.ct)
             }
             R_KC -> {
@@ -1084,7 +1109,7 @@ class MeshTransport(
                 ceremonyRunning = false
                 val pb = s.peerBundle ?: return
                 val k = s.kPair ?: return
-                val sas = Crypto.sasOverBundles(myBundle, pb)
+                val sas = Crypto.sasOverBundles(effBundle(), pb)
                 Log.i(TAG, "PAIR ceremony complete (responder) sas=$sas")
                 onPairing(PairEvent.KcVerified(contactHex(pb), pb, k, pq = true, sas = sas))
                 serverState = null   // release the slot so a re-pair (peer tapped "try again") starts fresh

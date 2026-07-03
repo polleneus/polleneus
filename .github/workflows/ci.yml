@@ -58,6 +58,33 @@ jobs:
       # (13 crypto tests + the CopyLawTest banned-words gate).
       - run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew assembleDebug lintDebug testDebugUnitTest --no-daemon
 
+  client-ios:
+    name: client-ios (build + unit + copy-law + identity-hygiene)
+    runs-on: macos-26
+    timeout-minutes: 30          # cold Simulator boot dominates; no caches assumed
+    defaults:
+      run:
+        working-directory: client-ios
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (SHA-pinned, supply-chain)
+      # Xcode pin (I1 DoD / ID6): recorded HERE, matches the dev machine (26.2 / 17C52). If the
+      # runner image drops this version the job fails loudly and the pin is bumped deliberately —
+      # never silently floated to "latest".
+      - name: Pin Xcode 26.2
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app && xcodebuild -version
+      - name: Identity-hygiene gate (ID6)
+        run: sh scripts/identity-hygiene.sh
+      # Debug + Simulator ONLY; CODE_SIGNING_ALLOWED=NO — no signing identity exists in CI, by
+      # design (cold-account rule; nothing installable ships before B1). The unit suite includes
+      # the copy-law gate (CopyLawTests).
+      - name: Build + unit tests (Simulator, unsigned)
+        run: |
+          DEVICE=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone [^(]*\)(.*/\1/p' | head -n 1 | sed 's/ *$//')
+          echo "using simulator: $DEVICE"
+          xcodebuild test -project Polleneus.xcodeproj -scheme Polleneus \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            CODE_SIGNING_ALLOWED=NO
+
 # The heavy realistic sweeps (-m slow: airtime n~154, intersection/defense) are minute-to-tens-of-minutes
 # scale (the engine is super-linear in crowd size) — they run NIGHTLY + on-demand in gates-nightly.yml, not
 # on every push, so per-change CI stays fast while the gates are still exercised regularly.

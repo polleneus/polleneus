@@ -9,6 +9,10 @@ against the draft before the I0 PR. Round bound 2; round 2 = verification that r
 All 22 contract members present; all quoted numbers verified against sources (255 B cap, 1525 B blob,
 TTL ≤ 7 d, SAS 6-digits-3+3, 7 mock scenarios, font/licensing facts). Findings and responses:
 
+> **Note (2026-07-03, post-review):** the "1525 B blob" verified here was superseded the same day by the
+> Q7/Q10 hardening → **1513 B** (`specs/2026-07-03-wire-protocol-v1.md`). This is a point-in-time review
+> record; the number was correct against the sources as they stood at review time.
+
 | # | Sev | Finding | Response |
 |---|---|---|---|
 | F1 | HIGH | The `VerifiedContact` sender-auth binding rule (the semantic making inbox labels truthful) was dropped from the port | **Fixed** — restored as a normative load-bearing bullet (§5) |

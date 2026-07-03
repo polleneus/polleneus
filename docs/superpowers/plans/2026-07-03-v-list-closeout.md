@@ -56,6 +56,12 @@ glyphs — the compose counter already counts bytes). Inner plaintext is padded 
 seal (invisible on the wire); every wire blob becomes exactly
 `12 (ttl hdr) + 1176 (KEM hdr) + 289+16 (AEAD) + 32 (sender tag) = 1525 B`.
 
+> **Superseded (2026-07-03):** the Q7/Q10 pre-freeze hardening changed the KEM header (raw 32-B
+> ephemeral X25519, not 44-B SPKI), so the blob is now **1513 B** (`12 + 1164 + 289+16 + 32`). This
+> is a *record of the V5 plan as executed*; the current normative layout is
+> `specs/2026-07-03-wire-protocol-v1.md`. The 1525-B figures and commit-message examples below are
+> left as the historical plan.
+
 **Files:**
 - Modify: `client/app/src/main/java/com/polleneus/client/mesh/crypto/Crypto.java` (constants + pad/unpad, near the TTL section ~line 471)
 - Modify: `client/app/src/main/java/com/polleneus/client/mesh/transport/MeshStore.kt` (TTL cap, wire-length check in `validateWire`)

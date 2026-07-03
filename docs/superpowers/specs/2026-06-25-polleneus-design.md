@@ -146,6 +146,12 @@ Group chat; media; multi-device sync; text > 255 chars; guaranteed/real-time del
 
 ## 4. Identity & Keys
 
+> **As-built v1 supersedes this section (2026-07-03).** The shipped v1 identity is an
+> **(ML-KEM-768, X25519)** keypair — post-quantum, **no Ed25519 signing key** (sender-auth is a deniable
+> HMAC over a pairwise key, not a signature). Contact id, bundle, and the pairing ceremony are pinned
+> byte-exact in `specs/2026-07-03-wire-protocol-v1.md` §9–§10. The Ed25519/QR-fingerprint framing below is
+> the original design intent, retained for rationale; build to the wire spec.
+
 - **Identity = a keypair:** X25519 (encrypt) + Ed25519 (sign), shown as a fingerprint + QR.
 - **Out-of-band exchange only**, via a **mutual-presence ceremony** (§13): hold phones together, mutual QR + a 3-emoji / 4-word **SAS** both humans confirm (far higher completion than digit comparison; the ~13–14% one-way-scan completion rate is a real risk).
 - **Persistent local trust states:** `Verified-in-person` / `Unverified` / `Key-changed!`. A key mismatch **quarantines** messages behind a tap ("verify in person"), never silently drops — closing the supervised-MITM / silent-rotation gap (no key-transparency server exists, so detection must be local + loud).
@@ -156,6 +162,13 @@ Group chat; media; multi-device sync; text > 255 chars; guaranteed/real-time del
 ## 5. The Envelope & Crypto
 
 ### 5.1 Header split
+
+> **As-built v1 supersedes this table (2026-07-03).** The shipped v1 wire header is just
+> `creation_ms (u64) ‖ ttl_ms (u32)` — **no `message-ID`, `sequential-PoSW proof`, `hop-energy`, or
+> `version` fields exist on the wire** (the id is `SHA-256(wire)`, content-addressed; versioning rides the
+> `SVC` UUID). The full byte layout is `specs/2026-07-03-wire-protocol-v1.md` §2. The richer header below is
+> original design intent; those fields were not built for v1.
+
 | Field | Mutable? | Bound by |
 |---|---|---|
 | `message-ID` (**256-bit**, `= H(domain‖secret‖ephemeral_pk‖creation_ts)`, non-truncatable) | No | proof + auth |

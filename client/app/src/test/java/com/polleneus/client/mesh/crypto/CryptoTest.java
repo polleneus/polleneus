@@ -219,6 +219,19 @@ public class CryptoTest {
     }
 
     @Test
+    public void keyCommitUsesDomainSeparatedLabel() throws Exception {
+        // Q16: the key-committing AEAD commitment uses a domain-separated label, not the bare "commit".
+        byte[] K = new byte[32];
+        java.util.Arrays.fill(K, (byte) 9);
+        byte[] label = "polleneus-commit-v1".getBytes(StandardCharsets.UTF_8);
+        byte[] preimage = new byte[label.length + K.length];
+        System.arraycopy(label, 0, preimage, 0, label.length);
+        System.arraycopy(K, 0, preimage, label.length, K.length);
+        byte[] expected = java.security.MessageDigest.getInstance("SHA-256").digest(preimage);
+        assertArrayEquals("key commitment must use the domain-separated label", expected, Crypto.keyCommit(K));
+    }
+
+    @Test
     public void envelopeCarriesRaw32EphemeralNotSpki() {
         // X-Wing draft-06: ct_X is a raw 32-byte X25519 key on the wire, not the 44B SPKI encoding.
         assertEquals("envelope ephemeral is raw 32B", 32, Crypto.EPHX_PUB_LEN);
@@ -274,6 +287,18 @@ public class CryptoTest {
         byte[] lenLies = new byte[Crypto.INNER_LEN];
         lenLies[32] = (byte) 0x7f; lenLies[33] = (byte) 0xff;               // len 32767 > cap
         assertNull(Crypto.unpadInner(lenLies));
+    }
+
+    @Test
+    public void unpadInner_rejectsNonzeroPadding() {
+        // Q7: the fixed-size padding inside the AEAD must be canonical zeros; nonzero padding
+        // (a covert channel / non-canonical decode) is rejected on decode, not silently ignored.
+        byte[] sid = new byte[32];
+        java.util.Arrays.fill(sid, (byte) 3);
+        byte[] inner = Crypto.padInner(sid, "hi".getBytes(StandardCharsets.UTF_8));  // valid, zero-padded
+        assertNotNull("sanity: a clean inner still decodes", Crypto.unpadInner(inner));
+        inner[Crypto.INNER_LEN - 1] = 0x7f;                                          // dirty a padding byte
+        assertNull("nonzero padding must be rejected", Crypto.unpadInner(inner));
     }
 
     @Test

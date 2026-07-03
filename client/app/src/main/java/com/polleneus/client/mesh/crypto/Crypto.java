@@ -176,31 +176,9 @@ public final class Crypto {
         return contactId(p[1], p[0]); // (x25519Pub, mlkemPub)
     }
 
-    /**
-     * The 6-decimal-digit Short Authentication String, IDENTICAL on both peers because it hashes the two
-     * bundles in lexicographic (unsigned) order so {seal,open} ordering is irrelevant:
-     *   SHA-256("polleneus-sas-v0" ‖ lower(a,b) ‖ higher(a,b)), first 8 bytes mod 1_000_000, zero-padded.
-     */
-    public static String sas(byte[] a, byte[] b) {
-        try {
-            byte[] lo, hi;
-            if (compareUnsigned(a, b) <= 0) { lo = a; hi = b; } else { lo = b; hi = a; }
-            MessageDigest d = MessageDigest.getInstance("SHA-256");
-            d.update("polleneus-sas-v0".getBytes(UTF8));
-            d.update(lo);
-            d.update(hi);
-            byte[] h = d.digest();
-            long v = 0;
-            for (int i = 0; i < 8; i++) v = (v << 8) | (h[i] & 0xffL);
-            v &= Long.MAX_VALUE;                 // force non-negative
-            // Locale.ROOT (X5 port deviation, deliberate): default-locale %d can render
-            // non-Latin digit glyphs — two phones in different locales would then SHOW
-            // different-looking codes for the SAME SAS, sabotaging the human compare.
-            return String.format(java.util.Locale.ROOT, "%06d", v % 1000000L);
-        } catch (Exception e) {
-            throw new RuntimeException("sas failed: " + e, e);
-        }
-    }
+    // Q36: the legacy sas() (signed Long.MAX_VALUE mask, "polleneus-sas-v0") was dead — it had no call
+    // site and its signed reduction would diverge from the live sasOverBundles unsigned mod. Removed so
+    // no implementation can be built against the wrong variant.
 
     /** Unsigned lexicographic byte-array comparison (shorter array sorts first on a common prefix). */
     public static int compareUnsigned(byte[] a, byte[] b) {
@@ -224,7 +202,7 @@ public final class Crypto {
 
     /** Domain label for the bundle commitment hash. */
     public static final String DOMAIN_PAIR_COMMIT = "polleneus-pair-commit-v1";
-    /** Domain label for the bundles-only SAS (distinct from the legacy {@code sas()} "polleneus-sas-v0"). */
+    /** Domain label for the (only) SAS, computed over the two pairing bundles. */
     public static final String DOMAIN_PAIR_SAS    = "polleneus-pair-sas-v0";
     /** Domain label for the key-confirmation HMAC. */
     public static final String DOMAIN_PAIR_KC     = "polleneus-pair-kc-v1";
@@ -552,6 +530,8 @@ public final class Crypto {
         if (inner == null || inner.length != INNER_LEN) return null;
         int len = ((inner[32] & 0xff) << 8) | (inner[33] & 0xff);
         if (len > PLAINTEXT_CAP) return null;
+        // Q7: the padding must be canonical zeros — reject nonzero padding (covert channel / non-canonical form).
+        for (int i = 34 + len; i < INNER_LEN; i++) if (inner[i] != 0) return null;
         byte[] sid = new byte[32];
         System.arraycopy(inner, 0, sid, 0, 32);
         byte[] text = new byte[len];
@@ -629,7 +609,7 @@ public final class Crypto {
 
             byte[] K = combine(ssM, ssX, ephPubRaw, recipX25519Raw);   // standard X-Wing draft-06
 
-            byte[] commit = MessageDigest.getInstance("SHA-256").digest(concat("commit".getBytes(UTF8), K));
+            byte[] commit = keyCommit(K);
             byte[] nonce = new byte[NONCE_LEN];
             new SecureRandom().nextBytes(nonce);
             Cipher c = Cipher.getInstance("ChaCha20-Poly1305", "BC");
@@ -683,7 +663,7 @@ public final class Crypto {
             // pk_X = MY static X25519 public key (the recipient key the sender encapsulated to).
             byte[] K = combine(ssM, ssX, ephPubRaw, x25519Raw(me.x25519PubEnc()));
 
-            byte[] expect = MessageDigest.getInstance("SHA-256").digest(concat("commit".getBytes(UTF8), K));
+            byte[] expect = keyCommit(K);
             if (!MessageDigest.isEqual(commit, expect)) return null;   // not for me (or tampered)
 
             Cipher c = Cipher.getInstance("ChaCha20-Poly1305", "BC");
@@ -729,6 +709,12 @@ public final class Crypto {
 
     /** raw 32B X25519 u-coordinate -> 44B SPKI, for JCA import (prepends the fixed DER header). */
     static byte[] x25519Spki(byte[] raw32) { return concat(X25519_SPKI_PREFIX, raw32); }
+
+    /** Key commitment for the committing AEAD: {@code SHA-256(label ‖ K)}, used as the AEAD AAD so a
+     *  wrong key is rejected. Q16: the label is domain-separated (was the bare "commit"). */
+    static byte[] keyCommit(byte[] K) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(concat("polleneus-commit-v1".getBytes(UTF8), K));
+    }
 
     static byte[] concat(byte[] a, byte[] b) {
         byte[] r = Arrays.copyOf(a, a.length + b.length);

@@ -640,7 +640,7 @@
         ]
       },
       {
-        "primitive": "ORIGINATION-GATE (primitive D): receive-before-originate gate + Loopix Poisson outbound mixing + self-loops, targeting origination-event K-anonymity under assumed device-linkage approximately 1.0 (PHY fingerprinting). Spec sourced from C:\\Users\\rob\\Documents\\meldingx\\docs\\superpowers\\specs\\2026-06-25-polleneus-design.md section 10; threat model section 3; prior pass C:\\Users\\rob\\Documents\\meldingx\\docs\\superpowers\\reviews\\2026-06-25-redteam-v0.2.md.",
+        "primitive": "ORIGINATION-GATE (primitive D): receive-before-originate gate + Loopix Poisson outbound mixing + self-loops, targeting origination-event K-anonymity under assumed device-linkage approximately 1.0 (PHY fingerprinting). Spec sourced from <repo>\\docs\\superpowers\\specs\\2026-06-25-polleneus-design.md section 10; threat model section 3; prior pass <repo>\\docs\\superpowers\\reviews\\2026-06-25-redteam-v0.2.md.",
         "verdict": "dented",
         "attacks": [
           {
@@ -1081,7 +1081,7 @@
       "tokens": 44192,
       "toolCalls": 9,
       "durationMs": 170754,
-      "resultPreview": "{\"primitive\":\"ORIGINATION-GATE (primitive D): receive-before-originate gate + Loopix Poisson outbound mixing + self-loops, targeting origination-event K-anonymity under assumed device-linkage approximately 1.0 (PHY fingerprinting). Spec sourced from C:\\\\Users\\\\rob\\\\Documents\\\\meldingx\\\\docs\\\\superpowers\\\\specs\\\\2026-06-25-polleneus-design.md section 10; threat model section 3; prior pass C:\\\\Users…"
+      "resultPreview": "{\"primitive\":\"ORIGINATION-GATE (primitive D): receive-before-originate gate + Loopix Poisson outbound mixing + self-loops, targeting origination-event K-anonymity under assumed device-linkage approximately 1.0 (PHY fingerprinting). Spec sourced from <repo>\\\\docs\\\\superpowers\\\\specs\\\\2026-06-25-polleneus-design.md section 10; threat model section 3; prior pass <repo>…"
     },
     {
       "type": "workflow_agent",

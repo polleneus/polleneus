@@ -92,7 +92,7 @@ def test_density_dependent_setup_and_charged_airtime():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_budget.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_budget.py -q`
 Expected: FAIL (`AirtimeBudget() got an unexpected keyword argument 'model'`).
 
 - [ ] **Step 3a: Config fields + validation**
@@ -174,7 +174,7 @@ def test_run_one_uses_configured_model():
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_budget.py tests/test_config.py tests/test_scenario.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_budget.py tests/test_config.py tests/test_scenario.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -233,7 +233,7 @@ def test_contenders_use_carrier_sense_radius_not_connectivity():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py -q`
 Expected: FAIL (engine feeds connectivity degree, max 2 here; `max_n < 3`).
 
 - [ ] **Step 3: Implement carrier-sense contention**
@@ -260,7 +260,7 @@ Replace the credit-accrual contention with `cs_deg`:
 
 - [ ] **Step 4: Run to verify it passes + fidelity gate untouched**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py tests/test_engine_fidelity.py tests/test_engine.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py tests/test_engine_fidelity.py tests/test_engine.py -q`
 Expected: PASS (fidelity uses unbounded throughput; default `cs_radius_mult=1.0` ⇒ no change).
 
 - [ ] **Step 5: Commit**
@@ -325,7 +325,7 @@ def test_utilization_le_one_under_varying_contention():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py -q`
 Expected: FAIL (`AttributeError: charged_airtime`).
 
 - [ ] **Step 3: Implement per-step billing + per-episode blob-unit classification**
@@ -391,7 +391,7 @@ In `_close(key)` classify the episode's UNMET blobs (blob units; capacity test s
 
 - [ ] **Step 4: Run to verify it passes + full engine suites green**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py tests/test_engine_fidelity.py tests/test_engine.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_engine_airtime.py tests/test_engine_fidelity.py tests/test_engine.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -434,7 +434,7 @@ def test_utilization_and_circulation():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py -q`
 Expected: FAIL (`AttributeError: utilization`).
 
 - [ ] **Step 3: Implement**
@@ -454,7 +454,7 @@ In `scenario.run_one`: capture `tx0 = eng.transmissions` immediately after the i
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py tests/test_scenario.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py tests/test_scenario.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -498,7 +498,7 @@ def test_t50_is_censoring_aware():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py::test_t50_is_censoring_aware -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py::test_t50_is_censoring_aware -q`
 Expected: FAIL (`AttributeError: t50`).
 
 - [ ] **Step 3: Implement**
@@ -527,7 +527,7 @@ Expected: FAIL (`AttributeError: t50`).
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_metrics_airtime.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -570,7 +570,7 @@ def test_binding_decomposition_over_unmet_blob_units():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_decomposition_over_unmet -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_decomposition_over_unmet -q`
 Expected: FAIL (no module `soup_sim.knee`).
 
 - [ ] **Step 3: Implement**
@@ -592,7 +592,7 @@ def binding_decomposition(offered, served, setup_starved_blobs, quantization_blo
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_decomposition_over_unmet -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_decomposition_over_unmet -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -641,7 +641,7 @@ def test_find_knee_monotone_returns_no_knee():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
 Expected: FAIL (`ImportError: find_knee`).
 
 - [ ] **Step 3: Implement**
@@ -681,7 +681,7 @@ def find_knee(densities, per_rep_circulation, rng, n_boot=200):
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -720,7 +720,7 @@ def test_binding_gate():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_gate -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py::test_binding_gate -q`
 Expected: FAIL (`ImportError: binding_gate`).
 
 - [ ] **Step 3: Implement**
@@ -743,7 +743,7 @@ def binding_gate(knee_result, binding_at_knee, alpha0_turns_over, buffer_ttl_tur
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_knee.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -793,7 +793,7 @@ def test_airtime_sweep_controls_and_determinism():
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_scenario_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_scenario_airtime.py -q`
 Expected: FAIL (`ImportError: airtime_sweep`).
 
 - [ ] **Step 3: Implement** `airtime_sweep` in `scenario.py`:
@@ -843,7 +843,7 @@ Add imports at the top of `scenario.py`: `from .knee import find_knee, binding_d
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_scenario_airtime.py tests/test_scenario.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_scenario_airtime.py tests/test_scenario.py -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -901,7 +901,7 @@ addopts = "-m 'not slow'"
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest tests/test_report.py tests/test_scenario_airtime.py -q`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest tests/test_report.py tests/test_scenario_airtime.py -q`
 Expected: FAIL (`ImportError: airtime_to_csv_string`; distinguishability test errors).
 
 - [ ] **Step 3: Implement**
@@ -931,7 +931,7 @@ In `README.md`: add a **Provenance table** (goodput headline 100 kbps / optimist
 
 - [ ] **Step 4: Run to verify it passes + FULL suite green (incl. the slow distinguishability test once)**
 
-Run: `cd "C:/Users/rob/Documents/meldingx/sim" && .venv/Scripts/python.exe -m pytest -q && .venv/Scripts/python.exe -m pytest -m slow -q && .venv/Scripts/python.exe run.py --preset airtime-knee --out out/airtime.csv`
+Run: `cd "<repo>/sim" && .venv/Scripts/python.exe -m pytest -q && .venv/Scripts/python.exe -m pytest -m slow -q && .venv/Scripts/python.exe run.py --preset airtime-knee --out out/airtime.csv`
 Expected: default suite PASS (slow excluded by `addopts`); the explicit `-m slow` run PASSES the distinguishability test; CLI prints both-model knees + gate verdict.
 
 - [ ] **Step 5: Commit**

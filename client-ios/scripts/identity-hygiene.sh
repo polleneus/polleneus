@@ -70,13 +70,15 @@ done
 
 # Non-UTF-8 files are invisible to the byte-pattern gates above (an ASCII pattern never matches
 # UTF-16's interleaved-NUL encoding, and BOM-less UTF-16 classifies as plain "binary") — so this
-# check is inverted, fail-closed: only known-scannable encodings pass. When real binaries arrive
-# (fonts at I1b, images later) they get an explicit extension allowlist here — a reviewed
-# decision, with their embedded metadata a recorded limit.
+# check is inverted, fail-closed: only known-scannable encodings pass. One reviewed exemption
+# (I1b): bundled font binaries at Polleneus/Fonts/*.ttf — unmodified official foundry releases,
+# provenance + SHA-256 recorded in Polleneus/Fonts/FONTS.md; their embedded metadata is foundry
+# metadata, not machine metadata (recorded limit). Any other binary anywhere still fails.
 rc=0
 unscannable=$(git ls-files -z --cached --others --exclude-standard \
   | xargs -0 file --mime-encoding \
-  | grep -v -e ': *us-ascii$' -e ': *utf-8$') || rc=$?
+  | grep -v -e ': *us-ascii$' -e ': *utf-8$' \
+  | grep -v -e '^Polleneus/Fonts/[A-Za-z-]*\.ttf: *binary$') || rc=$?
 if [ "$rc" -eq 0 ]; then
   printf '%s\n' "$unscannable"
   echo "identity-hygiene: files above are not scannable UTF-8 text — convert them, or allowlist a binary type here as a reviewed decision" >&2

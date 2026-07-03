@@ -16,6 +16,21 @@ struct StreamFanOutTests {
         #expect(await firstEvent(from: second) == .rejected)
     }
 
+    @MainActor @Test func activityStreamFansOutToo() async {
+        // The law is per event-stream property — proving it on `pairing` alone would let a
+        // future refactor of `activity` drift. The compressed script's first beat is the
+        // pickedUp burst (~40 ms at this time scale).
+        let c = MockMeshController(timeScale: 0.01)
+        let first = c.activity
+        let second = c.activity
+        c.start()
+        defer { c.pause() }
+        let e1 = await firstEvent(from: first)
+        let e2 = await firstEvent(from: second)
+        #expect(e1 != nil)
+        #expect(e2 != nil)
+    }
+
     @MainActor @Test func zeroSubscriberEventsAreDroppedNotReplayed() async {
         let c = MockMeshController()
         c.rejectSasMismatch()                          // no live streams — must vanish

@@ -7,6 +7,10 @@ import SwiftUI
 struct Radar: View {
     let nodes: Int
     let sweeping: Bool
+    /// Full accessibility description, supplied by the caller — only it knows WHY a static
+    /// dial is static. PAUSED is normative vocabulary ("the human chose off") and must never
+    /// be spoken for a degraded radio.
+    let label: String
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     // deterministic node placement (mirrors the design mockups and the Android component)
@@ -25,11 +29,7 @@ struct Radar: View {
                 dial(rings: [])
             }
         }
-        .accessibilityLabel(
-            sweeping
-                ? "Radar — \(nodes) \(nodes == 1 ? "device" : "devices") nearby"
-                : "Radar — paused"
-        )
+        .accessibilityLabel(label)
     }
 
     private static func ringProgress(at date: Date) -> [Double] {

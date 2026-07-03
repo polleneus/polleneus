@@ -78,6 +78,8 @@ final class MockMeshController: MeshController {
     @ObservationIgnored private var activitySinks: [UUID: AsyncStream<LocalEvent>.Continuation] = [:]
     @ObservationIgnored private var pairingSinks: [UUID: AsyncStream<PairingEvent>.Continuation] = [:]
     @ObservationIgnored private var script: Task<Void, Never>?
+    @ObservationIgnored private var pairingIntro: Task<Void, Never>?
+    @ObservationIgnored private var exchange: Task<Void, Never>?
     @ObservationIgnored private var running = false
     @ObservationIgnored private let scenario: MockScenario
     @ObservationIgnored private let timeScale: Double
@@ -190,10 +192,16 @@ final class MockMeshController: MeshController {
 
     // MARK: contacts & trust
 
+    // The pending-ceremony tasks are stored and cancelled on mode-off and on panic — an event
+    // scheduled while pairing was on must never surface after it is off ("OFF = rejected
+    // automatically, before surfacing"). The Android mock lacks this cancellation (its delayed
+    // peerFound survives setPairingMode(false)) — a beneficial divergence, raised with the PR.
     func setPairingMode(on: Bool) {
         pairingMode = on
+        pairingIntro?.cancel()
+        pairingIntro = nil
         guard on else { return }
-        Task { [weak self] in
+        pairingIntro = Task { [weak self] in
             guard let self else { return }
             await self.wait(3_000)
             guard self.pairingMode, !Task.isCancelled else { return }
@@ -202,7 +210,8 @@ final class MockMeshController: MeshController {
     }
 
     func beginExchange(peer: PeerId) {
-        Task { [weak self] in
+        exchange?.cancel()
+        exchange = Task { [weak self] in
             guard let self else { return }
             await self.wait(1_200)
             if Task.isCancelled { return }
@@ -257,6 +266,12 @@ final class MockMeshController: MeshController {
     func panicWipe() async {
         // The real controller's guarantee is ORDER (wrap key first — I3/IQ4). The mock holds
         // no keys; it presents the completed end-state the UI awaits: NOTHING STORED.
+        // Pairing mode ends with the wipe: a pending ceremony surfacing after "nothing stored"
+        // would be a lie (whether the REAL contract must also pin this is a shared-contract
+        // question raised with the PR).
+        setPairingMode(on: false)
+        exchange?.cancel()
+        exchange = nil
         pause()
         contacts = []
         inbox = []

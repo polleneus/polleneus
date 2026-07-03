@@ -18,8 +18,8 @@ struct TLabel: View {
         HStack(spacing: 7) {
             if live { BlinkSquare(width: 6, height: 6) }
             Text(text.uppercased())
-                .font(PnFont.mono(9, .medium))
-                .tracking(PnFont.tracking(0.16, at: 9))
+                .font(PnFont.mono(PnFont.Scale.label, .medium))
+                .tracking(PnFont.tracking(0.16, at: PnFont.Scale.label))
                 .foregroundStyle(color)
         }
     }
@@ -39,8 +39,8 @@ struct TFoot: View {
 
     var body: some View {
         Text(text)
-            .font(PnFont.mono(8.5))
-            .tracking(PnFont.tracking(0.1, at: 8.5))
+            .font(PnFont.mono(PnFont.Scale.foot))
+            .tracking(PnFont.tracking(0.1, at: PnFont.Scale.foot))
             .foregroundStyle(color)
             .lineSpacing(4)
     }
@@ -50,9 +50,9 @@ struct TFoot: View {
 struct StatusWord: View {
     let text: String
     var color: Color = Pn.ink
-    var size: CGFloat = 23
+    var size: CGFloat = PnFont.Scale.status
 
-    init(_ text: String, color: Color = Pn.ink, size: CGFloat = 23) {
+    init(_ text: String, color: Color = Pn.ink, size: CGFloat = PnFont.Scale.status) {
         self.text = text
         self.color = color
         self.size = size
@@ -77,11 +77,11 @@ struct BigNum: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .lastTextBaseline, spacing: 6) {
                 Text(value)
-                    .font(PnFont.mono(30, .light))
+                    .font(PnFont.mono(PnFont.Scale.numeral, .light))
                     .foregroundStyle(valueColor)
                 Text(unit.uppercased())
-                    .font(PnFont.mono(10))
-                    .tracking(PnFont.tracking(0.1, at: 10))
+                    .font(PnFont.mono(PnFont.Scale.unit))
+                    .tracking(PnFont.tracking(0.1, at: PnFont.Scale.unit))
                     .foregroundStyle(Pn.inkFaint)
             }
             TFoot(caption)
@@ -101,8 +101,8 @@ struct KeyCode: View {
 
     var body: some View {
         Text(text)
-            .font(PnFont.mono(14.5))
-            .tracking(PnFont.tracking(0.1, at: 14.5))
+            .font(PnFont.mono(PnFont.Scale.body))
+            .tracking(PnFont.tracking(0.1, at: PnFont.Scale.body))
             .foregroundStyle(color)
     }
 }

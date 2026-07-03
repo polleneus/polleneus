@@ -12,5 +12,9 @@ struct AppShell: View {
             HomeView(controller: controller)
         }
         .preferredColorScheme(.dark)
+        // I1–I2 are mock-first: the scripted transport starts with the shell (idempotent —
+        // the mock guards re-entry). The real gate (radio only past the onboarding honesty
+        // gate) arrives with I2's screens and replaces this.
+        .task { controller.start() }
     }
 }

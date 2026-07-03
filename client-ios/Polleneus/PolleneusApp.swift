@@ -12,11 +12,10 @@ struct PolleneusApp: App {
         #else
         let scenario = MockScenario.script
         #endif
-        let mock = MockMeshController(scenario: scenario)
-        // I1–I2 are mock-first: the transport is scripted, so it starts with the app. The
-        // real gate (radio only past the onboarding honesty gate) arrives with I2's screens.
-        mock.start()
-        _controller = State(initialValue: mock)
+        // start() lives on the shell's .task, not here: State(initialValue:) is only honored
+        // on first App instantiation, and a side-effectful init would start-and-discard a
+        // second mock if SwiftUI ever re-inits the struct.
+        _controller = State(initialValue: MockMeshController(scenario: scenario))
     }
 
     var body: some Scene {

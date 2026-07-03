@@ -88,6 +88,39 @@ elif [ "$rc" -ne 1 ]; then
   status=1
 fi
 
+# Content-pin for the .ttf exemption above (which is name-scoped): every font binary under
+# Polleneus/Fonts must be one of the eight FONTS.md-recorded files, byte-exact — an added,
+# renamed, or swapped binary fails closed. Update this manifest and FONTS.md together, as a
+# reviewed decision.
+fonts_manifest='34f71b5a4961d20018943e43d5f4bbafacbf7ae429ae2ea4734b22c2e7e4e9bb  Polleneus/Fonts/MartianMono-StdLt.ttf
+7ccf33cd01e123d9bf0e0da695440351550c70e572951455a84d22cf55e1d9b4  Polleneus/Fonts/MartianMono-StdRg.ttf
+d4f2b5f9c2a389d1e559ab90fc3b2a121aa3e43838e8129fed229f5c07dc6236  Polleneus/Fonts/MartianMono-StdMd.ttf
+a18cae80b9f4659c8d75e5568e3f0fec7dcca7a3877eba3e87d290701beeb7b1  Polleneus/Fonts/MartianMono-StdBd.ttf
+59fbfd8a9bb41301bfe950e7b097fd42d52af224a07761e2c1b2c959a4c9cf9a  Polleneus/Fonts/Archivo-Regular.ttf
+6d42123d7954e72600b2e29284a9c8c95cddb4372b21cd3d2a5e8cd4f231f36b  Polleneus/Fonts/Archivo-Medium.ttf
+6598b6ed816158767a7633bdfb01d78daf54cab4cd4d9d3cc0cfd995f4723083  Polleneus/Fonts/Archivo-SemiBold.ttf
+951a0ebab63b1bb0d90a26c27625bda803d570dace3851fa2f1eea65852d8983  Polleneus/Fonts/Archivo-Bold.ttf'
+
+rc=0
+present_fonts=$(git ls-files --cached --others --exclude-standard -- 'Polleneus/Fonts/*.ttf') || rc=$?
+if [ "$rc" -gt 1 ]; then
+  echo "identity-hygiene: git ls-files failed (rc=$rc) — failing closed" >&2
+  status=1
+fi
+for f in $present_fonts; do
+  if ! printf '%s\n' "$fonts_manifest" | grep -q -F "  $f"; then
+    echo "identity-hygiene: unpinned font binary '$f' (not in the FONTS.md manifest)" >&2
+    status=1
+  fi
+done
+if [ -n "$present_fonts" ]; then
+  if ! printf '%s\n' "$fonts_manifest" | shasum -a 256 -c - >/dev/null 2>&1; then
+    printf '%s\n' "$fonts_manifest" | shasum -a 256 -c - 2>&1 | grep -v ': OK$' >&2 || true
+    echo "identity-hygiene: a bundled font binary does not match its pinned SHA-256 (see FONTS.md)" >&2
+    status=1
+  fi
+fi
+
 rc=0
 tracked_userstate=$(git ls-files | grep -e 'xcuserdata' -e '\.xcuserstate$') || rc=$?
 if [ "$rc" -eq 0 ]; then

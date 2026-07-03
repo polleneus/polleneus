@@ -32,6 +32,7 @@ struct MeshContractTests {
     @MainActor @Test func scriptedArcReachesTheBusyMesh() async {
         let c = MockMeshController(timeScale: 0.01)   // scenario 2, compressed for CI
         c.start()
+        defer { c.pause() }                           // cancel the script; don't leak the loop
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !(c.meshState == .relaying && c.nearbyDevices == 3) {
             if ContinuousClock.now > deadline {
@@ -121,6 +122,16 @@ struct MeshContractTests {
         #expect(c.inbox.isEmpty)
         #expect(c.carryingCount == 0)
         #expect(c.deviceKey.isEmpty)                  // the NOTHING STORED end-state
+    }
+
+    @MainActor @Test func panicWipeEndsPairingModeAndCancelsThePendingCeremony() async {
+        let c = MockMeshController(timeScale: 0.01)
+        let events = c.pairing
+        c.setPairingMode(on: true)                    // schedules peerFound (~30 ms compressed)
+        await c.panicWipe()
+        #expect(!c.pairingMode)
+        let event = await firstEvent(from: events, timeout: 0.5)
+        #expect(event == nil, "a ceremony event surfaced after NOTHING STORED: \(String(describing: event))")
     }
 
     @MainActor @Test func degradedPresetStatesTheTruth() {

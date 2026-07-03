@@ -15,7 +15,9 @@ enum FontLoader {
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
                 let raised = error?.takeRetainedValue()
-                if let raised, CFErrorGetCode(raised) == CTFontManagerError.alreadyRegistered.rawValue {
+                if let raised,
+                   CFErrorGetDomain(raised) as String? == kCTFontManagerErrorDomain as String,
+                   CFErrorGetCode(raised) == CTFontManagerError.alreadyRegistered.rawValue {
                     continue
                 }
                 // A blackout app that silently fell back to system fonts would break the design

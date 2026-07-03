@@ -12,7 +12,6 @@ struct HomeView: View {
     }
 
     @State private var log: [LogEntry] = []
-    @State private var batteryPercent: Int?
 
     var body: some View {
         let state = controller.meshState
@@ -23,7 +22,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 appRow
-                mainFaceplate(state: state, paused: paused, degraded: degraded)
+                mainFaceplate(state: state, paused: paused, degraded: degraded, inactive: inactive)
                 Spacer().frame(height: 12)
                 pauseStrip(paused: paused, degraded: degraded, inactive: inactive)
                 Spacer().frame(height: 12)
@@ -45,11 +44,6 @@ struct HomeView: View {
                 if log.count > 3 { log.removeLast(log.count - 3) }
             }
         }
-        .onAppear {
-            UIDevice.current.isBatteryMonitoringEnabled = true
-            let level = UIDevice.current.batteryLevel
-            batteryPercent = level >= 0 ? Int(level * 100) : nil
-        }
     }
 
     // MARK: rows
@@ -57,8 +51,8 @@ struct HomeView: View {
     private var appRow: some View {
         HStack(spacing: 5) {
             Text("POLLENEUS")
-                .font(PnFont.mono(13, .medium))
-                .tracking(PnFont.tracking(0.14, at: 13))
+                .font(PnFont.mono(PnFont.Scale.wordmark, .medium))
+                .tracking(PnFont.tracking(0.14, at: PnFont.Scale.wordmark))
                 .foregroundStyle(Pn.ink)
             BlinkSquare(width: 8, height: 13)
             Spacer()
@@ -68,15 +62,18 @@ struct HomeView: View {
         .padding(.bottom, 12)
     }
 
-    private func mainFaceplate(state: MeshState, paused: Bool, degraded: Bool) -> some View {
-        Faceplate(borderColor: paused ? Pn.accentDim : Pn.line) {
-            // mesh tile
+    private func mainFaceplate(state: MeshState, paused: Bool, degraded: Bool, inactive: Bool) -> some View {
+        Faceplate(borderColor: inactive ? Pn.accentDim : Pn.line) {
+            // mesh tile — DEGRADED never renders as a working state: not in the label, not in
+            // the counts, not in the captions (the V3 honesty rule, same as the radar below)
             ZStack(alignment: .topTrailing) {
                 VStack(alignment: .leading, spacing: 0) {
-                    TLabel(paused ? "Mesh · Paused" : "Mesh · Relay",
-                           color: paused ? Pn.accent : Pn.inkFaint, live: true)
+                    TLabel(paused ? "Mesh · Paused" : degraded ? "Mesh · No radio" : "Mesh · Relay",
+                           color: inactive ? Pn.accent : Pn.inkFaint, live: true)
                     Spacer()
-                    StatusWord(statusText(state), color: (paused || degraded) ? Pn.accent : Pn.ink)
+                    StatusWord(statusText(state), color: inactive ? Pn.accent : Pn.ink)
+                        // §7 motion: instant swap + a short color settle — no crossfades
+                        .animation(.linear(duration: PnMotion.settle), value: state)
                     Spacer().frame(height: 8)
                     TFoot(footText(state), color: Pn.inkFaint)
                 }
@@ -85,8 +82,9 @@ struct HomeView: View {
 
                 Radar(
                     // DEGRADED = no radio: don't sweep or imply scanning (V3 honesty).
-                    nodes: (paused || degraded) ? 0 : controller.nearbyDevices,
-                    sweeping: !paused && !degraded
+                    nodes: inactive ? 0 : controller.nearbyDevices,
+                    sweeping: !inactive,
+                    label: radarLabel(paused: paused, degraded: degraded)
                 )
                 .frame(width: 112, height: 112)
                 .padding(.top, 12)
@@ -98,10 +96,10 @@ struct HomeView: View {
             // nearby / carrying
             HStack(spacing: 0) {
                 BigNum(
-                    value: paused ? "—" : "\(controller.nearbyDevices)",
-                    unit: paused ? "" : "devices",
-                    caption: nearbyCaption(paused: paused),
-                    valueColor: paused ? Pn.inkGhost : Pn.ink
+                    value: inactive ? "—" : "\(controller.nearbyDevices)",
+                    unit: inactive ? "" : "devices",
+                    caption: nearbyCaption(paused: paused, degraded: degraded),
+                    valueColor: inactive ? Pn.inkGhost : Pn.ink
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
@@ -109,7 +107,7 @@ struct HomeView: View {
                 BigNum(
                     value: "\(controller.carryingCount)",
                     unit: "sealed",
-                    caption: carryingCaption(paused: paused)
+                    caption: carryingCaption(paused: paused, degraded: degraded)
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
@@ -130,8 +128,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 TLabel("While closed")
                 Text("relays nothing")
-                    .font(PnFont.mono(14.5))
-                    .tracking(PnFont.tracking(0.1, at: 14.5))
+                    .font(PnFont.mono(PnFont.Scale.body))
+                    .tracking(PnFont.tracking(0.1, at: PnFont.Scale.body))
                     .foregroundStyle(Pn.ink)
                 TFoot("relays nothing for others while the app is closed — your own messages and key stay on this phone")
             }
@@ -171,38 +169,49 @@ struct HomeView: View {
         }
     }
 
-    private func nearbyCaption(paused: Bool) -> String {
+    private func radarLabel(paused: Bool, degraded: Bool) -> String {
+        if paused { return "Radar — paused" }
+        if degraded { return "Radar — no radio" }
+        let nearby = controller.nearbyDevices
+        return "Radar — \(nearby) \(nearby == 1 ? "device" : "devices") nearby"
+    }
+
+    private func nearbyCaption(paused: Bool, degraded: Bool) -> String {
         if paused { return "not looking while paused" }
+        if degraded { return "not looking — no radio" }
         if controller.nearbyDevices == 0 { return "the mesh starts with two" }
         return "varies as phones move"
     }
 
-    private func carryingCaption(paused: Bool) -> String {
+    private func carryingCaption(paused: Bool, degraded: Bool) -> String {
         if paused { return "held — not forwarded while paused" }
+        if degraded { return "held — not forwarded — no radio" }
         if controller.carryingCount == 0 { return "you'll carry for others as they appear" }
         return "unreadable by this phone"
     }
 
     /// Zero-nearby is the app working, not failing. iOS-variant copy: no pocket promise —
-    /// Android's alone tile says "it listens from your pocket", which would overclaim here.
+    /// Android's alone tile says "it listens from your pocket", which would overclaim here —
+    /// and no instant-join promise either (nothing is measured before I4).
     private var aloneTile: some View {
         VStack(alignment: .leading, spacing: 6) {
             TLabel("Nothing nearby right now")
-            (Text("That's normal. The mesh starts with two — keep the app open near other phones and it joins the moment one appears. ")
+            (Text("That's normal. The mesh starts with two — keep the app open near other phones and it joins when one appears. ")
                 + Text("To send your first message, pair with someone in person.")
-                    .font(PnFont.body(13, .semibold))
+                    .font(PnFont.body(PnFont.Scale.tileProse, .semibold))
                     .foregroundStyle(Pn.ink))
-                .font(PnFont.body(13))
+                .font(PnFont.body(PnFont.Scale.tileProse))
                 .foregroundStyle(Pn.inkDim)
                 .lineSpacing(6)
         }
         .padding(14)
     }
 
-    /// Paused names its social cost (design system §5) and reads one REAL device signal —
-    /// battery (the Simulator reports none; the sentence is omitted, never faked). No stealth
-    /// claim anywhere (Q6 wording rule); no Bluetooth-adapter read before I4 — radio truth
-    /// arrives only via the contract's DEGRADED.
+    /// Paused names its social cost (design system §5). No stealth claim anywhere (Q6 wording
+    /// rule); no Bluetooth-adapter read before I4 — radio truth arrives only via the contract's
+    /// DEGRADED. (The Android tile also shows a battery percentage; omitted here — a surfaced
+    /// number without an honest caption is a §4 defect, and "good for saving battery" is an
+    /// unmeasured claim on this platform. Divergence raised with the I1b PR.)
     private var pausedTile: some View {
         let carrying = controller.carryingCount
         let held = carrying > 0
@@ -210,11 +219,8 @@ struct HomeView: View {
             : ""
         return VStack(alignment: .leading, spacing: 6) {
             TLabel("What paused means")
-            (Text("Messages for you can't arrive\(held). People counting on this phone as a relay lose it.")
-                + Text(batteryPercent.map { " Good for saving battery — \($0)% left." } ?? "")
-                    .font(PnFont.body(13, .semibold))
-                    .foregroundStyle(Pn.ink))
-                .font(PnFont.body(13))
+            Text("Messages for you can't arrive\(held). People counting on this phone as a relay lose it.")
+                .font(PnFont.body(PnFont.Scale.tileProse))
                 .foregroundStyle(Pn.inkDim)
                 .lineSpacing(6)
         }
@@ -234,8 +240,8 @@ struct HomeView: View {
                 }
                 .frame(width: 30, height: 16)
                 Text(stripText(paused: paused, degraded: degraded).uppercased())
-                    .font(PnFont.mono(9.5))
-                    .tracking(PnFont.tracking(0.14, at: 9.5))
+                    .font(PnFont.mono(PnFont.Scale.stripLabel))
+                    .tracking(PnFont.tracking(0.14, at: PnFont.Scale.stripLabel))
                     .foregroundStyle(inactive ? Pn.accent : Pn.inkFaint)
                 Spacer()
             }
@@ -245,6 +251,8 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .border(inactive ? Pn.accent.opacity(0.45) : Pn.line, width: 1)
+        // §7 motion: instant swap + a short color settle — no crossfades
+        .animation(.linear(duration: PnMotion.settle), value: inactive)
         .accessibilityValue(paused ? "Mesh paused" : degraded ? "Mesh unavailable" : "Mesh active")
     }
 
@@ -282,12 +290,12 @@ struct HomeView: View {
         case .pickedUp(let at, let count):
             (at, "picked up \(count) sealed message\(count == 1 ? "" : "s") nearby")
         case .faded(let at, let count):
-            (at, "\(count) message\(count == 1 ? "" : "s") faded (lifetime over)")
+            (at, "\(count) sealed message\(count == 1 ? "" : "s") faded (lifetime over)")
         }
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(Self.hhmm(at))
-                .font(PnFont.mono(8.5))
-                .tracking(PnFont.tracking(0.08, at: 8.5))
+                .font(PnFont.mono(PnFont.Scale.foot))
+                .tracking(PnFont.tracking(0.08, at: PnFont.Scale.foot))
                 .foregroundStyle(Pn.inkDim)
             TFoot(text, color: Pn.inkFaint)
         }

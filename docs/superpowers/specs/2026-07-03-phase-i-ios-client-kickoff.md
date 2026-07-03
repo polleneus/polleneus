@@ -231,13 +231,15 @@ opens with two entries:
 ### 5a. FROZEN holds (I3/I4 do not start until these clear)
 
 **Do not implement the BLE wire protocol or the sealed-envelope crypto from the Android source.** The transport
-was restructured 2026-07-02 (pairing + mesh on one GATT service) and no versioned wire spec or cross-impl test
-fixtures exist yet. Two implementations diverging silently is an invariant failure (blobs must be byte-uniform —
-even sizes are fingerprints; every wire blob is exactly 1525 B per V5). The Android track owes, before I3/I4:
+was restructured 2026-07-02 (pairing + mesh on one GATT service); the versioned wire spec now exists (item 1
+below) but the cross-impl test fixtures do not yet. Two implementations diverging silently is an invariant failure (blobs must be byte-uniform —
+even sizes are fingerprints; every wire blob is exactly **1513 B** — see the wire spec below, which
+supersedes the pre-freeze 1525-B figure this doc originally carried). The Android track owes, before I3/I4:
 
-1. a **versioned wire-protocol + pairing-ceremony spec** (stamped v1) — including the GATT MTU/fragmentation
-   and reassembly rules (1525 B exceeds any negotiated ATT MTU, so fragmentation is load-bearing for
-   byte-uniform interop), and
+1. a **versioned wire-protocol + pairing-ceremony spec** (stamped v1) — **DELIVERED 2026-07-03:
+   `2026-07-03-wire-protocol-v1.md`, authoritative over any byte count in this doc** — including the GATT
+   MTU/fragmentation and reassembly rules (1513 B exceeds any negotiated ATT MTU, so fragmentation is
+   load-bearing for byte-uniform interop), and
 2. **conformance fixtures in-repo**: sealed-blob KATs, pairing transcripts, SAS derivation vectors — so iOS CI
    proves byte-compatibility against the same fixtures Android passes; a fixture failure on either side blocks
    merge.
@@ -265,7 +267,7 @@ worked — there is always unblocked work in I1–I2.
 | **I1** | `client-ios/` scaffold: Xcode project (Polleneus, `com.polleneus.client`, no signing, neutral file-header template), tokens ported + fonts bundled (+ OFL texts), `MockMeshController` (all 7 scripted scenarios: alone, busy mesh, pairing happy path, SAS reject, message burst, TTL fade-out, panic — permanent fixture), app shell + Home; CI job | Home matches design system in side-by-side Simulator screenshot review; CI green on every push: build + unit tests + **copy-law gate** (Swift mirror of `CopyLawTest` — same banned regexes, per-file allowlist mechanism, and the north-star single-source test) + **identity-hygiene grep** (ID6); shared scheme + pinned Xcode version; `client-ios/.gitignore` in place. (If I1 drags, the pre-agreed split point is: scaffold+CI+hygiene first, tokens+mock+Home second.) |
 | **I2** | All screens against the mock: pairing ceremony (3 acts + reject), inbox/detail/compose/released, panic two-step, onboarding with the unskippable honesty gate, "what this protects" (iOS variant, §7) | Every screen state reachable from scripted scenarios; §5/§6 copy audit against the design system + signed-off §7 addendum passes; reduced-motion replaces every loop with static equivalents; screenshot review vs design system; **the SAS spec-fix issue is resolved before the ceremony screen is built** (no building against an ambiguous code shape) |
 | **I3** | **[FROZEN — §5a]** Crypto, KAT-driven: sealed envelope + pairing crypto byte-compatible with the shared fixtures | iOS CI runs the same conformance fixtures Android passes, ALL-PASS; deployment floor decision (IQ1) recorded and applied; panic wrap construction (IQ4) implemented with honest posture wording |
-| **I4** | **[FROZEN — §5a]** BLE transport against the versioned wire spec, on a real test iPhone (human provides), dev-signed via git-ignored xcconfig (personal team — ID6) | Wire conformance on hardware; blobs byte-uniform at 1525 B; `pause()` radio behavior measured (the iOS Q6 twin); mailbox sync time first measured (never in copy before this) |
+| **I4** | **[FROZEN — §5a]** BLE transport against the versioned wire spec, on a real test iPhone (human provides), dev-signed via git-ignored xcconfig (personal team — ID6) | Wire conformance on hardware; blobs byte-uniform at 1513 B (per `2026-07-03-wire-protocol-v1.md`, which is authoritative over any byte count in this doc); `pause()` radio behavior measured (the iOS Q6 twin); mailbox sync time first measured (never in copy before this) |
 | **I5** | Interop + hardening: pair and exchange with the Android client on real hardware; VoiceOver first pass, Dynamic Type decision applied (IQ9), reduced-motion audit, degraded states on real signals; exit review | Two-human SAS ceremony iPhone↔Android on-screen, no cables/debug tools; measured sync numbers recorded; exit review produces the iOS audit-prep list (phase-v-prep twin) |
 
 I1–I2 are fully unblocked today and are weeks of real work. The Simulator covers all of I1–I2 (mock-first, no

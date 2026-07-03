@@ -3,7 +3,9 @@
 **Status:** v1 DRAFT for the cross-platform freeze · **Date:** 2026-07-03
 **Purpose:** the single normative source an independent implementation (e.g. the iOS client) builds to for
 **byte-compatible** interop with the Android client. Where this spec and any implementation disagree, **this
-spec is authoritative** — file an issue, do not diverge silently.
+spec is authoritative** — file an issue, do not diverge silently. It likewise supersedes byte-level statements
+(blob sizes, combiner, labels) in earlier documents — including the Phase-I iOS kickoff spec and pre-freeze
+status docs, which carry the old **1525-B** figure from before the Q7/Q10 hardening; the number is now 1513.
 
 **Conformance is proven by fixtures, not by reading code.** The conformance vectors (§12) are the gate: a
 fixture failure on either platform blocks merge. Nothing ships before B1 (independent security audit); this
@@ -64,8 +66,10 @@ inner = sender_contactId(32) ‖ text_len(u16 BE) ‖ text(text_len bytes) ‖ z
 ```
 - `sender_contactId` (32 B) = the author's contact id (§9.1) — sealed-sender identity.
 - `text_len` ≤ **255** (the message cap; `text_len > 255` ⇒ the whole message is discarded post-decrypt).
-- `text` = the UTF-8 message bytes. Senders MUST emit valid UTF-8. (Receiver behaviour on invalid UTF-8:
-  the current client decodes with U+FFFD replacement; v1 does not additionally normalize.)
+- `text` = the UTF-8 message bytes. Senders MUST emit valid UTF-8. A receiver MUST decode with **U+FFFD
+  replacement** for invalid sequences and MUST NOT discard a message for invalid UTF-8 — identical wire
+  bytes must yield a visible message on every platform (note for iOS: Swift's `String(data:encoding:)`
+  returns nil on malformed input; use a replacing decode). v1 does not additionally normalize.
 - `zero_padding` fills `inner` to exactly 289 B. **The padding MUST be all-zero, and a receiver MUST reject
   a decrypted inner whose padding bytes are not all zero** (canonical form; closes a covert channel inside
   the AEAD). `INNER_LEN = 32 + 2 + 255 = 289`.
@@ -125,8 +129,15 @@ K_auth     = HKDF-SHA256( ikm = K_pair, salt = "" (empty), info = "polleneus-sen
 - `K_pair` is the pairwise root key from pairing (§10.4). The MAC MUST be HMAC-SHA-256 (committing); never
   Poly1305/GMAC (partitioning-oracle risk).
 - **When the sender has no `K_pair` with the recipient** (e.g. an unproven relay path), the field MUST be
-  **32 uniform-random bytes** — wire-indistinguishable from a real tag (byte-uniformity). A receiver that
-  cannot verify surfaces the message as "Unproven"; it still stores/relays it.
+  **32 uniform-random bytes** — wire-indistinguishable from a real tag (byte-uniformity).
+- **Receiver verification (normative):** verification runs only **after** a successful AEAD open. The
+  receiver looks up the **single** `K_pair` keyed by the decrypted `sender_contactId` and verifies the tag
+  under that key alone; it MUST NOT trial-verify against other contacts' keys (flood-cost amplification),
+  and MUST NOT evaluate the tag before decryption. **No `K_pair` for the claimed sender and a tag that
+  fails to verify are the same outcome:** the message is surfaced as **"Unproven"** and is still
+  stored/relayed. A failed tag MUST NOT cause a drop — the tag sits outside the AEAD, so treating a
+  mismatch as fatal would let a relay suppress otherwise-valid mail by republishing it with a corrupted
+  tag under a new id.
 - **HONEST LIMIT (DSA-02):** `sender_tag` covers `sealed_blob` **only, not the `ttl_header`**. A relay can
   therefore shift a message's TTL within the validated `[1 min, 7 d]` window while preserving
   sender-authenticity. v1 carries this as a stated limit (the id changes with the TTL, so a tampered blob
@@ -153,11 +164,23 @@ exact UUIDs.)
 **Roles.** Every node simultaneously advertises `SVC` (connectable, no device name), scans filtered on
 `SVC`, runs the GATT server, and opportunistically connects as a central (one central link at a time).
 
-**MTU / fragmentation.** The central requests ATT MTU 517 and proceeds with whatever the OS grants.
-Application frames carry their own length/offset headers, so correctness does not depend on the negotiated
-MTU. A conformant implementation MUST support a minimum usable ATT MTU sufficient for the frame headers
-below (a frame is ≤ 220 B: a ≤40-B header + a ≤180-B chunk). iOS centrals that cannot request an explicit
-MTU MUST use what the OS negotiates and rely on the app-layer fragmentation.
+**MTU / transfer sizes.** Two of the four characteristics are app-layer fragmented; two are **not**:
+- `CHR_DATA` and `CHR_PAIR` frames carry their own length/offset headers (a DATA frame is ≤ 220 B, a PAIR
+  frame ≤ 189 B — see §10.2/§11) and are MTU-independent *above* the floor: each frame travels as a single
+  ATT write, so a usable link needs a negotiated MTU ≥ 223 (220-B frame + 3-B ATT header). A node MUST
+  treat a link granting less as unusable (disconnect; no sub-frame splitting is defined in v1).
+- **`CHR_OFFER` and `CHR_REQUEST` are headerless.** The OFFER is a **single** characteristic write of up to
+  512 B (16 × 32-B ids); the REQUEST is a headerless value of up to 512 B read via standard GATT long-read
+  offset continuation. Normatively: a central MUST size its OFFER write to the **negotiated** MTU (payload
+  ≤ MTU − 3) and MUST read the REQUEST with offset continuation (CoreBluetooth does this transparently); a
+  server MUST accept OFFER writes up to 512 B and MUST serve REQUEST reads at arbitrary offsets.
+- A central that can request an explicit ATT MTU SHOULD request 517; centrals that cannot (iOS) use what
+  the OS negotiates.
+
+> **Reference-status note (honesty).** The current Android client sizes its OFFER against the *requested*
+> 517 rather than the granted MTU (it discards `onMtuChanged`) and does not implement prepared/long-write
+> reassembly on `CHR_OFFER`. Every lab-fleet link grants 517, so this has not bitten on hardware, but it
+> deviates from the rule above — tracked as pre-freeze client work (§15).
 
 ---
 
@@ -182,8 +205,11 @@ absolute expiry ≤ `now`.
 ## 8. Dedup, anti-replay, and the expired-set
 
 - **Dedup is content-address:** a node MUST NOT re-accept an id it already holds.
-- **The permanent "expired-set"** filters ids out of future OFFER want-lists (§11). **Only a genuine TTL
-  sweep** — expiry of inventory the node accepted and vouched for — MAY add an id to the expired-set.
+- **The "expired-set"** filters ids out of future OFFER want-lists (§11). Its retention is device-local
+  policy: the reference client holds it in memory for the process lifetime — it is never pruned by a time
+  window while the process lives, and it does **not** survive a restart. An implementation MAY persist it,
+  accepting the unbounded-growth trade-off. **Only a genuine TTL sweep** — expiry of inventory the node
+  accepted and vouched for — MAY add an id to the expired-set.
 - **A receive-path validation failure (bad length, id ≠ SHA-256(wire), ttl out of range, future skew,
   already-expired-in-flight) MUST be drop-and-FORGET — it MUST NOT write the expired-set.** (Blacklisting on
   an attacker-supplied id would let a single malformed frame permanently suppress a target message and grow
@@ -240,6 +266,14 @@ Both sides then compute the role: `iAmInitiator = compareUnsigned(myToken, peerT
 side is the initiator `I`; the higher-token side is the responder `R`. The **lower-token side drives as
 central** — if the higher-token side connected first, it disconnects and lets the peer drive — so the crypto
 sequence below runs unchanged with `central == initiator`.
+
+Two guards are normative on round 0:
+- A receiver MUST reject an `R_TOKEN` frame whose `totalLen ≠ 8` (**non-security** failure: abort the
+  attempt; token comparison over mismatched lengths is undefined and platform-divergent).
+- **Equal tokens** (a 2⁻⁶⁴ accident — or a peer simply echoing back the token it just received) leave no
+  higher-token side, so the role rule cannot resolve. Both sides MUST abort as a **non-security** failure
+  (retry permitted); an implementation MUST NOT proceed with both sides as initiator. Without this rule a
+  token echo ends in a KC mismatch — a false "SECURITY abort" for what is a liveness failure.
 
 > **Phase-B note.** The current Android client instead advertises the token in advertisement *service data*
 > and derives the role pre-connect. Migrating Android to the round-0 design above is Phase-B hardware work
@@ -318,8 +352,15 @@ Per central→server connection (brief connect → reconcile → disconnect):
 data_frame = id(32) ‖ totalLen(u32 BE) ‖ offset(u32 BE) ‖ chunk        (chunk ≤ 180 B)
 ```
 Reassembly is keyed by (peer, id); the receiver MUST validate the completed blob per §7/§8 before storing.
-A receiver SHOULD reject a DATA stream whose `totalLen ≠ 1513` early (every valid blob is 1513 B), bounding
-memory.
+**Reassembly memory MUST be bounded:** a receiver MUST reject a DATA stream whose `totalLen ≠ 1513`
+**before allocating** (every valid blob is 1513 B), MUST bound the number of concurrent reassembly streams
+it holds (the bound is device-local; one in-flight stream per peer suffices, since a central pushes blobs
+one at a time), and MUST discard incomplete reassembly state when the peer disconnects.
+
+> **Reference-status note (honesty).** The current Android client enforces the 1513 length only at
+> completion (§7): pre-completion it allocates the claimed `totalLen` (capped at 8 MiB) per stream, holds
+> no stream-count bound, and frees state only on completion. Closing this is tracked pre-freeze client
+> work (§15); the rule above is what both platforms converge on.
 
 This is **one-way push per connection** (the central pushes; it does not pull). Bidirectional sync is a role
 swap on a later connection. Per-peer reconnection is rate-limited (the client uses an 8-s cooldown, cleared
@@ -350,18 +391,25 @@ Required vectors (to be generated from the Android reference and committed under
 5. **SAS vectors** — `(bundleA, bundleB) → 6-digit SAS`, including one pair where the bundle order and the
    x25519-trailing-key order disagree (exercises §9/§10.5 ordering) and one where the top u64 bit is set
    (exercises the unsigned reduction).
-6. **Pairing transcript vectors** — full byte transcripts (incl. the 9-B frame headers) for one happy path
-   and one commit-mismatch tamper path, with both identities pinned; plus `KC(K_pair, role)` vectors.
+6. **Pairing transcript vectors** — full byte transcripts (incl. the 9-B frame headers and the round-0
+   `R_TOKEN` frames per §10.1) for one happy path and one commit-mismatch tamper path, with both identities
+   pinned; plus `KC(K_pair, role)` vectors, a **token-tie abort** case, and a **wrong-length `R_TOKEN`
+   reject** case (both non-security aborts, §10.1).
 7. **Negative wire vectors** — wrong length, id mismatch, ttl out of range, future skew, expired-in-flight,
    nonzero inner padding — each with the required verdict (drop; never blacklist per §8).
+8. **Post-decrypt verdict vectors** — an **invalid-UTF-8 text** (required verdict: accept, decode with
+   U+FFFD replacement, never drop — §3) and a **`sender_tag` mismatch under a known `K_pair`** (required
+   verdict: surface as Unproven; still store/relay — §5).
 
 ---
 
 ## 13. Versioning & forward-compat
 
 There is no in-blob version byte (it would be a fingerprint unless every node flips atomically). Version is
-carried by the `SVC` UUID and the domain-label strings. **A v2 that changes any sealed-blob byte or the
-combiner is a flag-day** — the population MUST NOT be mixed (a size or format difference is a fingerprint).
+carried by the `SVC` UUID and the domain-label strings: **a v2 MUST advertise a different `SVC` UUID** —
+`0000b2b2-…` is permanently v1; a version bump that kept the UUID would be undetectable pre-connect. **A v2
+that changes any sealed-blob byte or the combiner is a flag-day** — the population MUST NOT be mixed (a size
+or format difference is a fingerprint).
 Unknown service UUIDs / characteristics MUST be ignored silently (forward-compat posture).
 
 **Domain labels (exact bytes, UTF-8, no terminator):** `polleneus-commit-v1`, `polleneus-senderauth-v0`,
@@ -373,6 +421,10 @@ reproduced exactly.
 
 ## 14. Honest limits carried into v1 (for the copy + the audit)
 
+- **A persistent, device-fingerprinted author is not protected.** Sealed-sender (§1) keeps the author out
+  of the bytes, but a multi-session adversary who fingerprints a device and intersects observations can pin
+  a persistent author — and the content-addressed `id` (§2) is itself a linking tag across hops. Stated
+  plainly per `docs/originator-anonymity-limit.md`; no surface may imply sender-unlinkability.
 - **Forward secrecy is NOT provided.** The X25519 leg is ephemeral-static to the recipient's *long-term*
   key, so recipient-key compromise exposes past mail. FS is deferred (a future flag-day).
 - **TTL is not authenticated** against a malicious relay (DSA-02, §5); it is bounded to `[1 min, 7 d]`.
@@ -391,4 +443,8 @@ reproduced exactly.
 - **Device-key display derivation** (§9.3) and **bundle/SPKI exact byte layouts** (§9.2) — lock via the
   fixtures (§12) rather than prose.
 - **Q28 Android conformance** (§10.1) — Phase-B hardware implementation of the round-0 discovery.
+- **Client reassembly bounds** (§11) — pre-completion `totalLen ≠ 1513` reject, stream-count bound, and
+  disconnect cleanup in the reference client (tracked as a client issue).
+- **OFFER sizing to the granted MTU** (§6) — the reference client sizes against the requested 517; resize
+  on `onMtuChanged` (and handle prepared/long writes on `CHR_OFFER`, or document the floor).
 - Poll cadence/backoff for `CHR_PAIR` reads (§10.2) — state a bound or declare unthrottled acceptable.

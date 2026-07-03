@@ -8,7 +8,7 @@ import com.polleneus.client.mesh.store.IdentityStore
 import com.polleneus.client.mesh.store.Vault
 import com.polleneus.client.mesh.transport.MeshStore
 import com.polleneus.client.mesh.transport.MeshTransport
-import com.polleneus.client.mesh.transport.validateWire
+import com.polleneus.client.mesh.transport.admitReceived
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -374,11 +374,10 @@ class RealMeshController(
     /** A complete wire blob arrived from a peer: validate, store, trial-open. Returns true if fresh. */
     private fun onBlobReceived(idHex: String, wire: ByteArray): Boolean {
         val now = System.currentTimeMillis()
-        val id = MeshStore.unhex(idHex)
-        val expiry = validateWire(id, wire, now) ?: run {
-            meshStore.rememberExpired(idHex); return false
-        }
-        if (!meshStore.add(idHex, wire, expiry)) return false   // dup or evicted-on-arrival (too old for a full buffer)
+        // Validate + store. A validation failure (bad length, id mismatch, ttl out of range, future
+        // skew, expired in flight) or a dup/evicted-on-arrival is drop-and-FORGET — the receive path
+        // never blacklists (security finding 1 / wire-spec Q44; only a genuine sweep may remember).
+        val expiry = admitReceived(meshStore, idHex, wire, now) ?: return false
 
         // strip TTL header, split the outer tag, trial-open
         val bodyW = wire.copyOfRange(Crypto.TTL_HDR_LEN, wire.size)

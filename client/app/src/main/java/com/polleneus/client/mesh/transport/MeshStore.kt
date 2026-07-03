@@ -59,7 +59,9 @@ class MeshStore(private val rnd: java.util.Random = java.util.Random()) {
 
     fun wasExpired(id: String): Boolean = expiredSeen.containsKey(id)
 
-    fun rememberExpired(id: String) { expiredSeen[id] = 0 }
+    // NOTE: there is deliberately no public "rememberExpired" on the receive path. Only [sweep] —
+    // genuine TTL expiry of inventory this node already accepted — writes expiredSeen. Blacklisting
+    // an attacker-supplied id at receive time is the blacklist-poisoning DoS (security finding 1).
 
     /** All live ids, for the OFFER inventory. */
     fun inventory(): List<ByteArray> = synchronized(lock) { map.keys.map { unhex(it) } }
@@ -108,4 +110,21 @@ fun validateWire(id: ByteArray, wire: ByteArray, now: Long): Long? {
     val expiry = creationMs + ttlMs
     if (now >= expiry) return null  // already expired in flight
     return expiry
+}
+
+/**
+ * Receive-path admission (security finding 1 / wire-spec Q44). Validate a freshly-received blob
+ * and, if sound, store it. Returns the absolute expiry iff it was stored fresh (caller then
+ * trial-opens with it), or null if it was dropped (invalid, duplicate, or evicted-on-arrival).
+ *
+ * CRITICAL: the receive path NEVER writes the permanent expired-set. Only [MeshStore.sweep] —
+ * genuine TTL expiry of inventory this node accepted and vouched for — may remember an id.
+ * Blacklisting on the attacker-CLAIMED id here would let a single unauthenticated malformed frame
+ * permanently suppress a target message (it is never re-requested from any peer), and streaming
+ * distinct ids would grow expiredSeen without bound → relay OOM. A validation failure (bad length,
+ * id != SHA-256(wire), ttl out of range, future skew, expired in flight) is drop-and-FORGET.
+ */
+fun admitReceived(store: MeshStore, idHex: String, wire: ByteArray, now: Long): Long? {
+    val expiry = validateWire(MeshStore.unhex(idHex), wire, now) ?: return null  // drop-and-FORGET
+    return if (store.add(idHex, wire, expiry)) expiry else null
 }

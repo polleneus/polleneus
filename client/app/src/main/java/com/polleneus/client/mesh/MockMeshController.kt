@@ -88,9 +88,9 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     private var script: Job? = null
-    // CT-5: the live pairing ceremony's pending emission — cancelled on mode-off so no stale
-    // event (a delayed PeerFound / SasReady) survives setPairingMode(false). (Same class as the
-    // iOS stale-sasReady leak fixed in #83.)
+    // CT-5/CT-4: the live ceremony's pending emission (PeerFound / SasReady / Verified / Rejected).
+    // A single slot — each step cancels the prior — so no stale event survives setPairingMode(false)
+    // or panicWipe(). (Same class as the iOS stale-sasReady leak fixed in #83.)
     private var pairingJob: Job? = null
 
     override fun start() {
@@ -144,7 +144,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     }
 
     override fun confirmSasMatch() {
-        scope.launch {
+        pairingJob?.cancel()                       // route terminals through pairingJob too, so panic cancels them
+        pairingJob = scope.launch {
             val c = Contact("c5", "R4TN-88KV-2Q1P", null, pq = true,
                 state = TrustState.VERIFIED, verifiedAt = Instant.now())
             _contacts.value = _contacts.value.filter { it.keyChunk != c.keyChunk } + c
@@ -153,7 +154,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     }
 
     override fun rejectSasMismatch() {
-        scope.launch { _pairing.emit(PairingEvent.Rejected) }
+        pairingJob?.cancel()
+        pairingJob = scope.launch { _pairing.emit(PairingEvent.Rejected) }
     }
 
     override fun setAlias(contactId: String, alias: String) {

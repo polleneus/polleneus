@@ -94,13 +94,10 @@ fun HoldToConfirm(
             // motor difficulty of one hold. Flagged for the B1 audit to revisit.
             .semantics {
                 contentDescription = "$text — $sub"
-                onClick(label = "confirm") {
-                    if (!fired) {
-                        fired = true
-                        onComplete()
-                    }
-                    true
-                }
+                // a11y confirm = one discrete activation per action; fire directly and stay
+                // re-armed. The `fired` latch is TOUCH-only — an a11y tap has no drain to reset
+                // it, so gating a11y on `fired` would permanently latch a reused control (CT-3).
+                onClick(label = "confirm") { onComplete(); true }
             }
             .padding(horizontal = 16.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

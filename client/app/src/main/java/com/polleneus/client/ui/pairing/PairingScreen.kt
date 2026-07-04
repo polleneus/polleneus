@@ -149,7 +149,7 @@ fun PairingScreen(controller: MeshController, onClose: () -> Unit) {
                 onClick = { permLauncher.launch(blePerms()) },
             )
             Spacer(Modifier.height(20.dp))
-            TFoot("also make sure Bluetooth itself is ON in quick settings")
+            TFoot("also make sure bluetooth itself is on in quick settings")
         }
         return
     }

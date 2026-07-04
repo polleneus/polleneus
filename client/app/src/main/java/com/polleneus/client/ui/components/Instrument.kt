@@ -58,7 +58,8 @@ fun TLabel(text: String, modifier: Modifier = Modifier, color: Color = Pn.InkFai
 @Composable
 fun TFoot(text: String, modifier: Modifier = Modifier, color: Color = Pn.InkGhost) {
     BasicText(
-        text.uppercase(),
+        text,   // CT-1: honest captions render LOWERCASE per design-system §6 (was .uppercase(),
+                // which uppercased every t-foot caption — a §6 violation; iOS renders as authored)
         modifier,
         style = TextStyle(
             fontFamily = MartianMono, fontSize = 8.5.sp, letterSpacing = 0.1.em,

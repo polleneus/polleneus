@@ -149,7 +149,7 @@ fun PairingScreen(controller: MeshController, onClose: () -> Unit) {
                 onClick = { permLauncher.launch(blePerms()) },
             )
             Spacer(Modifier.height(20.dp))
-            TFoot("also make sure Bluetooth itself is ON in quick settings")
+            TFoot("also make sure bluetooth itself is on in quick settings")
         }
         return
     }
@@ -341,7 +341,10 @@ private fun SasCompare(code: String, peerKey: String, onMatch: () -> Unit, onMis
                     }
                 }
             }
-            TFoot("same code on both screens = no one is standing in the middle")
+            // CT-8: a 6-digit SAS leaves a ~10⁻⁶ residual vs an active MITM (grinding resistance
+            // is the commit-before-reveal commitment, not the digit count — design-system §5), so
+            // this pairs the assurance with its limit (§6) instead of claiming certainty.
+            TFoot("same code on both screens = almost certainly no one in the middle")
         }
     }
 

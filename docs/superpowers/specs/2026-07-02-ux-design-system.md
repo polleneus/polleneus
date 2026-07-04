@@ -70,9 +70,14 @@ ordinary utility register — see §6 (discreet mode).
 }
 ```
 
-**Type scale (mono unless noted):** 8.5px honest captions (`t-foot`) · 9px labels (500,
-tracking .16em, uppercase) · 10.5px buttons/row titles · 14.5px key codes / body (Archivo) ·
-21–23px status words (700) · 30px data numerals (300) · 40px SAS code (300).
+**Type scale (mono unless noted) — the canonical steps both clients build to.** CT-2 (2026-07-04):
+the sizes previously carried as per-platform "exceptions" (iOS tokens, Android Home/ceremony) are
+folded in here as canonical, not exceptions — the scale describes what the design actually needs:
+8–8.5px honest captions (`t-foot`) · 9–9.5px labels (500, tracking .16em, uppercase) · 10–10.5px
+buttons/row titles · 12–13.5px secondary body / dense rows (**13px is the workhorse body size**) ·
+14–16px key codes / primary body (Archivo) · 19–23px status words (700) · 25–34px data numerals /
+SAS code (300). (Both platforms build to these; convergence toward fewer discrete steps is tracked
+polish, not a blocker.)
 
 **Semantic triad law (non-negotiable):** orange = *needs your attention* (pending contacts,
 unread, active nav, armed states). Teal = *verified / healthy / live* (SAS confirm, verified
@@ -111,7 +116,7 @@ Google Fonts; **the app must bundle fonts locally** — a blackout app cannot fe
 | **Compose** | Verified-recipient-only picker (fail-closed with inline reason); TTL chips (1h/12h/**2d default**/7d) captioned "fades on every phone it reached"; byte counter **(open Q2)**; button = "Seal & release to mesh — no delivery promise". |
 | **Post-send** | State = **RELEASED TO MESH**, never sent/delivered. Plain-words tile: "you won't be told when — or if — it arrives. Nobody is. That's the design." Local hints allowed, labeled "not delivery proof" (§4-permitted phrasing). |
 | **Contacts** | Verified / Pending sections; pending = "cannot be sent to"; no presence indicators anywhere ("presence doesn't exist here"). |
-| **Pairing** | 3 acts + reject. Act 1: pairing-mode toggle, "requests while OFF are auto-rejected". Act 2 (SAS): 6 decimal digits shown 3+3 at 40px (corrected from the mockups' 3-3-3: the validated protocol SAS is 6 digits, ZRTP-class, with commit-before-reveal hardening — grinding resistance comes from the commitment, not digit count), **no countdown timer** (time pressure = rushed compare), equal-size match/mismatch, confirm carries its own friction ("only after reading it aloud"). Act 3: VERIFIED — BY YOU; **alias is named here, local-only** ("never travels with a message"). Reject: keys discarded, "if it fails twice, take it seriously" — serious, not siren. |
+| **Pairing** | 3 acts + reject. Act 1: pairing-mode toggle, "requests while OFF are auto-rejected". Act 2 (SAS): 6 decimal digits shown 3+3 at 34px (data-numeral band, §3; corrected from the mockups' 3-3-3: the validated protocol SAS is 6 digits, ZRTP-class, with commit-before-reveal hardening — grinding resistance comes from the commitment, not digit count), **no countdown timer** (time pressure = rushed compare), equal-size match/mismatch, confirm carries its own friction ("only after reading it aloud"). Act 3: VERIFIED — BY YOU; **alias is named here, local-only** ("never travels with a message"). Reject: keys discarded, "if it fails twice, take it seriously" — serious, not siren. |
 | **Onboarding** | 3 steps: identity ("this phone just made its own key" — no account) → **the honest deal** (§3 must-disclose as a 2-sealed/3-visible ledger + "not enough if you're personally hunted"; gate tap = "I understand the limits", unskippable **(open Q3)**) → battery grant + notification reframe ("we make it useful"). |
 | **Panic** | Two-step: strip/notification hold → confirm screen with **will-erase vs cannot-do** ("can't recall carried copies; can't undo a forensic image") → 2s hold. Post-wipe = "NOTHING STORED", factory-fresh look and **nothing more** — disguise/decoy is out of design scope pending security sign-off **(open Q4)**. |
 | **What this protects** | The canonical B3 wording: 3 protected / 4 not-protected rows + north star ("what you say, and who you say it to, are hidden; that you're part of the network is not"). Store text and onboarding must **quote it, not paraphrase it**. One tap from settings. |

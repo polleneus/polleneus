@@ -245,7 +245,7 @@ private struct MessageDetail: View {
 
                 Spacer().frame(height: 16)
                 // Destructive = hold, anywhere (§4). The Android reference wipes on a tap —
-                // spec over reference; raised as CT-12 in the cross-team ledger.
+                // spec over reference; raised as CT-13 in the cross-team ledger.
                 HoldToConfirm(
                     text: "Wipe my copy — hold 2s",
                     sub: "this phone only · other phones keep what they carry",

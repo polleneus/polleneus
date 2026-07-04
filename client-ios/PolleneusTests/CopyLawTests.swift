@@ -48,6 +48,10 @@ struct CopyLawTests {
     private static let allowedPhrases: [(file: String, phrase: String)] = [
         // contacts footer — "presence doesn't exist here" (design system §5, required line)
         (file: "ContactsScreen.swift", phrase: "no online/offline dots"),
+        // compose release button — negation of the promise, per design system §5
+        (file: "ComposeScreen.swift", phrase: "no delivery promise"),
+        // post-send/local-hint label — "not delivery proof" is the §4-permitted phrasing
+        (file: "MessagesScreens.swift", phrase: "not delivery proof"),
     ]
 
     @Test func clientCopyContainsNoBannedClaims() throws {

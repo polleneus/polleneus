@@ -50,8 +50,8 @@ struct CopyLawTests {
         (file: "ContactsScreen.swift", phrase: "no online/offline dots"),
         // compose release button — negation of the promise, per design system §5
         (file: "ComposeScreen.swift", phrase: "no delivery promise"),
-        // post-send/local-hint label — "not delivery proof" is the §4-permitted phrasing
-        (file: "MessagesScreens.swift", phrase: "not delivery proof"),
+        // ("not delivery proof" for the local pickup-hint label lands with that hint — I4/real
+        //  transport; an allowlist entry never precedes the copy that earns it.)
     ]
 
     @Test func clientCopyContainsNoBannedClaims() throws {

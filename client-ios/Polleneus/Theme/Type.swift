@@ -46,6 +46,7 @@ enum PnFont {
         static let rowTitle: CGFloat = 12.5     // contact-row title (Android 12.5sp)
         static let emptyTitle: CGFloat = 16     // empty-state headline (Android 16sp)
         static let badge: CGFloat = 8           // trust badges (Android 8sp)
+        static let detailBody: CGFloat = 15.5   // message-detail body prose (Android 15.5sp)
     }
 
     static func mono(_ size: CGFloat, _ weight: Mono = .regular) -> Font {

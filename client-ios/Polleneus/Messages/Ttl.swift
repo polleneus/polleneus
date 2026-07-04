@@ -38,6 +38,15 @@ enum Ttl {
         let left = min(max(fadesAt.timeIntervalSince(now), 0), total)
         return left / total
     }
+
+    /// The bar goes attention-orange under ~1h remaining — design system §4 states this in
+    /// ABSOLUTE time ("switches to orange under ~1h"), not a fraction of lifetime. The Android
+    /// reference uses `fraction < 0.05`, which fires ~8h early on a 7-day message and never on
+    /// short ones; iOS follows the spec letter. Divergence raised as CT-13.
+    static func isUrgent(now: Date, fadesAt: Date) -> Bool {
+        let remaining = fadesAt.timeIntervalSince(now)
+        return remaining > 0 && remaining < 3_600
+    }
 }
 
 /// 34×4 bordered burn-down bar (§4): fill = life remaining; urgent (≲1 h) goes attention-orange.

@@ -121,7 +121,7 @@ struct MessagesScreen: View {
                     TtlBar(
                         fraction: fraction,
                         label: Ttl.fadeLabel(now: now, fadesAt: message.fadesAt),
-                        urgent: fraction < 0.05
+                        urgent: Ttl.isUrgent(now: now, fadesAt: message.fadesAt)
                     )
                 }
             }
@@ -213,7 +213,7 @@ private struct MessageDetail: View {
                 }
 
                 Text(message.body)
-                    .font(PnFont.body(15.5))
+                    .font(PnFont.body(PnFont.Scale.detailBody))
                     .foregroundStyle(Pn.ink)
                     .lineSpacing(8)
                     .padding(.vertical, 20)
@@ -231,7 +231,7 @@ private struct MessageDetail: View {
                                 // corrected edge: Android renders "in faded" for an expired
                                 // message (its prefix transform misses the edge); flagged, not copied
                                 label: fadeLabel == "faded" ? "faded" : "in " + fadeLabel.dropFirst("fades in ".count),
-                                urgent: fraction < 0.05
+                                urgent: Ttl.isUrgent(now: now, fadesAt: message.fadesAt)
                             )
                         }
                         .padding(.vertical, 9)

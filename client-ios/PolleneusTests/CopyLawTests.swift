@@ -43,9 +43,12 @@ struct CopyLawTests {
 
     /// Honest negations / required disclosures, allowed by exact phrase AND file — an
     /// exemption never leaks past the screen that earned it. Adding here is a copy-review
-    /// decision, not a convenience. Empty at I1a by design (IQ6): the §7-addendum negations
-    /// arrive at I2 with the screens that earn them.
-    private static let allowedPhrases: [(file: String, phrase: String)] = []
+    /// decision, not a convenience. (Mirrors the Android list entry-for-entry; the remaining
+    /// Android entries arrive with their screens at I2b/I2c.)
+    private static let allowedPhrases: [(file: String, phrase: String)] = [
+        // contacts footer — "presence doesn't exist here" (design system §5, required line)
+        (file: "ContactsScreen.swift", phrase: "no online/offline dots"),
+    ]
 
     @Test func clientCopyContainsNoBannedClaims() throws {
         let root = Self.sourceRoot()

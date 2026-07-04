@@ -6,11 +6,30 @@ struct ContactsScreen: View {
     let controller: any MeshController
     var onOpenPairing: () -> Void
 
+    @State private var openContactId: ContactId?
+
     var body: some View {
+        if let id = openContactId {
+            ContactDetailScreen(controller: controller, contactId: id, onBack: { openContactId = nil })
+        } else {
+            list
+                #if DEBUG
+                // review harness: PN_UI=contact-detail opens the first contact's detail
+                .onAppear {
+                    if openContactId == nil,
+                       ProcessInfo.processInfo.environment["PN_UI"] == "contact-detail" {
+                        openContactId = controller.contacts.first?.id
+                    }
+                }
+                #endif
+        }
+    }
+
+    private var list: some View {
         let verified = controller.contacts.filter { $0.state == .verified }
         let pending = controller.contacts.filter { $0.state == .pending }
 
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if controller.contacts.isEmpty {
@@ -72,30 +91,34 @@ struct ContactsScreen: View {
     }
 
     private func row(_ contact: Contact) -> some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text((contact.alias ?? contact.keyChunk).uppercased())
-                    .font(PnFont.mono(PnFont.Scale.rowTitle, .medium))
-                    .tracking(PnFont.tracking(0.08, at: PnFont.Scale.rowTitle))
-                    .foregroundStyle(contact.alias != nil ? Pn.ink : Pn.inkFaint)
-                if contact.state == .verified {
-                    TFoot("\(contact.keyChunk) · verified \(contact.verifiedAt.map(PnFormat.mmdd) ?? "—")")
-                } else {
-                    TFoot("compare codes in person to finish", color: Pn.accent)
+        // tappable → contact detail (§5); the chevron leads there (CT-10, no longer a dead affordance)
+        Button { openContactId = contact.id } label: {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text((contact.alias ?? contact.keyChunk).uppercased())
+                        .font(PnFont.mono(PnFont.Scale.rowTitle, .medium))
+                        .tracking(PnFont.tracking(0.08, at: PnFont.Scale.rowTitle))
+                        .foregroundStyle(contact.alias != nil ? Pn.ink : Pn.inkFaint)
+                    if contact.state == .verified {
+                        TFoot("\(contact.keyChunk) · verified \(contact.verifiedAt.map(PnFormat.mmdd) ?? "—")")
+                    } else {
+                        TFoot("compare codes in person to finish", color: Pn.accent)
+                    }
                 }
+                Spacer(minLength: 10)
+                switch (contact.state, contact.pq) {
+                case (.pending, _): TrustBadge(kind: .pending)
+                case (.verified, true): TrustBadge(kind: .pq)
+                case (.verified, false): TrustBadge(kind: .classical)
+                }
+                Spacer().frame(width: 12)
+                Chevron()
             }
-            Spacer(minLength: 10)
-            switch (contact.state, contact.pq) {
-            case (.pending, _): TrustBadge(kind: .pending)
-            case (.verified, true): TrustBadge(kind: .pq)
-            case (.verified, false): TrustBadge(kind: .classical)
-            }
-            // no chevron (divergence from Android, which renders one that navigates nowhere):
-            // no contact-detail screen exists in the I2 ladder — a dead affordance would be a
-            // false one; the chevron returns with the detail screen (the forget/alias surface)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 15)
+        .buttonStyle(.plain)
     }
 
     private var emptyState: some View {

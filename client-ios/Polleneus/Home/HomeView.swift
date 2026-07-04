@@ -2,8 +2,8 @@ import SwiftUI
 
 struct HomeView: View {
     let controller: any MeshController
-    /// I1b: completing the panic hold intentionally goes nowhere — step 2 of the ceremony
-    /// (the confirm screen) is an I2 deliverable; nothing destructive rides a single gesture.
+    var onOpenSettings: () -> Void = {}
+    /// Completing the panic hold opens the step-2 confirm ceremony (I2c). A tap does nothing.
     var onPanic: () -> Void = {}
 
     private struct LogEntry: Identifiable {
@@ -56,7 +56,13 @@ struct HomeView: View {
                 .foregroundStyle(Pn.ink)
             BlinkSquare(width: 8, height: 13)
             Spacer()
-            // settings glyph arrives with the Settings screen (I2) — no dead affordances
+            Button(action: onOpenSettings) {
+                SettingsGlyph()
+                    .padding(4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
         }
         .padding(.top, 10)
         .padding(.bottom, 12)
@@ -300,5 +306,25 @@ struct HomeView: View {
             TFoot(text, color: Pn.inkFaint)
         }
         .padding(.vertical, 3)
+    }
+}
+
+/// Instrument sliders — three rails, three offset knobs (mirrors the Android glyph).
+private struct SettingsGlyph: View {
+    var body: some View {
+        Canvas { graphics, size in
+            let s = min(size.width, size.height)
+            let ys: [CGFloat] = [0.25, 0.5, 0.75]
+            let knobX: [CGFloat] = [0.32, 0.68, 0.45]
+            for (i, y) in ys.enumerated() {
+                var line = Path()
+                line.move(to: CGPoint(x: s * 0.08, y: s * y)); line.addLine(to: CGPoint(x: s * 0.92, y: s * y))
+                graphics.stroke(line, with: .color(Pn.inkFaint), lineWidth: s * 0.075)
+                graphics.fill(Path(ellipseIn: CGRect(x: s * knobX[i] - s * 0.1, y: s * y - s * 0.1,
+                                                     width: s * 0.2, height: s * 0.2)),
+                              with: .color(Pn.inkDim))
+            }
+        }
+        .frame(width: 18, height: 18)
     }
 }

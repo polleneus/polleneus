@@ -8,7 +8,8 @@ struct ScaffoldTests {
     /// the contract type (not the concrete mock).
     @MainActor
     @Test func appShellConstructsUnderTheRightIdentity() {
-        _ = AppShell(controller: MockMeshController())
+        let prefs = Prefs(defaults: UserDefaults(suiteName: "scaffold-\(UUID().uuidString)")!)
+        _ = AppShell(controller: MockMeshController(), prefs: prefs)
         #expect(Bundle.main.bundleIdentifier == "com.polleneus.client")
     }
 }

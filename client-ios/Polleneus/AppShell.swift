@@ -7,92 +7,134 @@ enum Tab: String, CaseIterable {
     case contacts = "Contacts"
 }
 
+private enum Overlay: Equatable {
+    case none, settings, honesty, panic
+}
+
 struct AppShell: View {
     let controller: any MeshController
+    let prefs: Prefs
 
+    @State private var onboarded: Bool
+    @State private var wiped = false
+    @State private var overlay: Overlay = .none
     @State private var tab: Tab = .mesh
     @State private var pairingOpen = false
     @State private var composeOpen = false
 
-    init(controller: any MeshController) {
+    init(controller: any MeshController, prefs: Prefs) {
         self.controller = controller
+        self.prefs = prefs
         #if DEBUG
-        // Screenshot/review harness: PN_UI ∈ {contacts, pairing, messages, message-detail, compose}.
+        // DEBUG defaults to "already onboarded" so review/screenshots land on the tabs;
+        // PN_ONBOARD=show forces the first-run flow. Release always honors the real flag.
+        let forceOnboard = ProcessInfo.processInfo.environment["PN_ONBOARD"] == "show"
+        _onboarded = State(initialValue: !forceOnboard)
         switch ProcessInfo.processInfo.environment["PN_UI"] {
-        case "contacts":
-            _tab = State(initialValue: .contacts)
+        case "settings": _overlay = State(initialValue: .settings)
+        case "honesty": _overlay = State(initialValue: .honesty)
+        case "panic": _overlay = State(initialValue: .panic)
+        case "postwipe": _wiped = State(initialValue: true)
+        case "contacts", "contact-detail": _tab = State(initialValue: .contacts)
         case "pairing":
-            _tab = State(initialValue: .contacts)
-            _pairingOpen = State(initialValue: true)
-        case "messages", "message-detail":
-            _tab = State(initialValue: .messages)
+            _tab = State(initialValue: .contacts); _pairingOpen = State(initialValue: true)
+        case "messages", "message-detail": _tab = State(initialValue: .messages)
         case "compose":
-            _tab = State(initialValue: .messages)
-            _composeOpen = State(initialValue: true)
-        default:
-            break
+            _tab = State(initialValue: .messages); _composeOpen = State(initialValue: true)
+        default: break
         }
+        #else
+        _onboarded = State(initialValue: prefs.onboarded)
         #endif
     }
 
     var body: some View {
         ZStack {
             Pn.bg.ignoresSafeArea()
-            VStack(spacing: 0) {
-                ZStack(alignment: .bottomTrailing) {
-                    Group {
-                        switch tab {
-                        case .mesh:
-                            HomeView(controller: controller)
-                        case .messages:
-                            if composeOpen {
-                                ComposeScreen(controller: controller) { composeOpen = false }
-                            } else {
-                                MessagesScreen(controller: controller)
-                            }
-                        case .contacts:
-                            if pairingOpen {
-                                PairingScreen(controller: controller) { pairingOpen = false }
-                            } else {
-                                ContactsScreen(controller: controller) { pairingOpen = true }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    // compose entry — only on the (non-compose) Messages tab
-                    if tab == .messages && !composeOpen {
-                        Button {
-                            composeOpen = true
-                        } label: {
-                            ZStack {
-                                Rectangle().fill(Pn.data)
-                                Canvas { graphics, size in
-                                    let s = min(size.width, size.height)
-                                    var p = Path()
-                                    p.move(to: CGPoint(x: s / 2, y: s * 0.2))
-                                    p.addLine(to: CGPoint(x: s / 2, y: s * 0.8))
-                                    p.move(to: CGPoint(x: s * 0.2, y: s / 2))
-                                    p.addLine(to: CGPoint(x: s * 0.8, y: s / 2))
-                                    graphics.stroke(p, with: .color(Pn.bg), lineWidth: s * 0.09)
-                                }
-                                .frame(width: 22, height: 22)
-                            }
-                            .frame(width: 52, height: 52)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Compose a sealed message")
-                        .padding(20)
-                    }
-                }
-                bottomNav
-            }
+            content
         }
         .preferredColorScheme(.dark)
-        // I1–I2 are mock-first: the scripted transport starts with the shell (idempotent —
-        // the mock guards re-entry). The real gate (radio only past the onboarding honesty
-        // gate) arrives with I2c's screens and replaces this.
-        .task { controller.start() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if wiped {
+            PostWipeScreen(onStartFresh: { wiped = false; onboarded = false })
+        } else if !onboarded {
+            OnboardingFlow(controller: controller) {
+                prefs.onboarded = true
+                onboarded = true
+                controller.start()                  // the transport comes up only past the gate
+            }
+        } else {
+            switch overlay {
+            case .panic:
+                PanicConfirmScreen(controller: controller,
+                                   onCancel: { overlay = .none },
+                                   onWiped: { prefs.reset(); overlay = .none; onboarded = false; wiped = true })
+            case .settings:
+                SettingsScreen(controller: controller, prefs: prefs,
+                               onBack: { overlay = .none },
+                               onOpenHonesty: { overlay = .honesty },
+                               onStartOver: { overlay = .panic })
+            case .honesty:
+                WhatThisProtectsScreen(onBack: { overlay = .settings })
+            case .none:
+                tabs.task { controller.start() }     // idempotent; the onboarded path already started it
+            }
+        }
+    }
+
+    private var tabs: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    switch tab {
+                    case .mesh:
+                        HomeView(controller: controller,
+                                 onOpenSettings: { overlay = .settings },
+                                 onPanic: { overlay = .panic })
+                    case .messages:
+                        if composeOpen {
+                            ComposeScreen(controller: controller, prefs: prefs) { composeOpen = false }
+                        } else {
+                            MessagesScreen(controller: controller)
+                        }
+                    case .contacts:
+                        if pairingOpen {
+                            PairingScreen(controller: controller) { pairingOpen = false }
+                        } else {
+                            ContactsScreen(controller: controller, onOpenPairing: { pairingOpen = true })
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if tab == .messages && !composeOpen {
+                    composeFab
+                }
+            }
+            bottomNav
+        }
+    }
+
+    private var composeFab: some View {
+        Button { composeOpen = true } label: {
+            ZStack {
+                Rectangle().fill(Pn.data)
+                Canvas { graphics, size in
+                    let s = min(size.width, size.height)
+                    var p = Path()
+                    p.move(to: CGPoint(x: s / 2, y: s * 0.2)); p.addLine(to: CGPoint(x: s / 2, y: s * 0.8))
+                    p.move(to: CGPoint(x: s * 0.2, y: s / 2)); p.addLine(to: CGPoint(x: s * 0.8, y: s / 2))
+                    graphics.stroke(p, with: .color(Pn.bg), lineWidth: s * 0.09)
+                }
+                .frame(width: 22, height: 22)
+            }
+            .frame(width: 52, height: 52)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Compose a sealed message")
+        .padding(20)
     }
 
     private var bottomNav: some View {

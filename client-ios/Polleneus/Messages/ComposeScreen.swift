@@ -5,19 +5,22 @@ import SwiftUI
 /// the honest caption, release button that promises nothing beyond release.
 struct ComposeScreen: View {
     let controller: any MeshController
+    let prefs: Prefs
     var onClose: () -> Void
 
     @State private var recipientId: ContactId?
     @State private var body_: String = ""
-    @State private var ttlIndex = Ttl.defaultIndex
+    @State private var ttlIndex: Int
     @State private var released: ReleaseResult?
     @State private var refusal: String?
 
-    init(controller: any MeshController, onClose: @escaping () -> Void) {
+    init(controller: any MeshController, prefs: Prefs, onClose: @escaping () -> Void) {
         self.controller = controller
+        self.prefs = prefs
         self.onClose = onClose
         let verified = controller.contacts.filter { $0.state == .verified }
         _recipientId = State(initialValue: verified.first?.id)
+        _ttlIndex = State(initialValue: prefs.defaultTtlIndex)   // the settings-set default
         #if DEBUG
         // review harness: PN_COMPOSE_STATE ∈ {overcap, released}
         switch ProcessInfo.processInfo.environment["PN_COMPOSE_STATE"] {

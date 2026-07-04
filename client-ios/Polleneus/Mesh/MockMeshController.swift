@@ -8,14 +8,16 @@ enum MockScenario: Equatable {
     case alone                          // holds LISTENING (scenario 1, pinned)
     case paused                         // holds the pre-start world for review
     case degraded(DegradedReason)       // IQ3 rule: the reason appears in scripted scenarios
+    case fresh                          // first-run world: identity minted, nothing else yet
 
     #if DEBUG
     /// Screenshot/review harness (debug builds only): PN_MOCK_SCENARIO ∈
-    /// {alone, paused, degraded-bluetooth-off, degraded-permission, degraded-unsupported}.
+    /// {alone, paused, fresh, degraded-bluetooth-off, degraded-permission, degraded-unsupported}.
     static func fromLaunchEnvironment() -> MockScenario {
         switch ProcessInfo.processInfo.environment["PN_MOCK_SCENARIO"] {
         case "alone": .alone
         case "paused": .paused
+        case "fresh": .fresh
         case "degraded-bluetooth-off": .degraded(.bluetoothOff)
         case "degraded-permission": .degraded(.permissionMissing)
         case "degraded-unsupported": .degraded(.bleUnsupported)
@@ -88,6 +90,13 @@ final class MockMeshController: MeshController {
     init(scenario: MockScenario = .script, timeScale: Double = 1) {
         self.scenario = scenario
         self.timeScale = timeScale
+        if scenario == .fresh {
+            // first-run world: the device key exists (identity is minted before the gate);
+            // no contacts, no messages — NOTHING STORED remains panic's state alone
+            contacts = []
+            inbox = []
+            return
+        }
         let now = Date.now
         contacts = [
             Contact(id: "c1", keyChunk: "A2FP-9QLC-X1JN", alias: "Ash", pq: true,
@@ -132,7 +141,7 @@ final class MockMeshController: MeshController {
             // state for review — the real controller recovers automatically (contract).
             meshState = .degraded
             degradedReason = reason
-        case .alone:
+        case .alone, .fresh:
             meshState = .listening
         case .script:
             meshState = .listening

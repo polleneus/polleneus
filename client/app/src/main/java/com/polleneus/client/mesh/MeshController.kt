@@ -117,7 +117,7 @@ sealed interface LocalEvent {
 
 sealed interface PairingEvent {
     data class PeerFound(val peerId: String, val keyChunk: String) : PairingEvent
-    /** code is the display-grouped SAS, e.g. "417 902 336" — identical on both devices. */
+    /** code is the display-grouped SAS — 6 decimal digits shown 3+3, e.g. "417 902" — identical on both devices. */
     data class SasReady(val code: String) : PairingEvent
     data class Verified(val contact: Contact) : PairingEvent
     data object Rejected : PairingEvent

@@ -74,7 +74,7 @@ interface MeshController {
     // contacts & trust (state machine per parent design §5 / brief §5)
     val contacts: StateFlow<List<Contact>>     // keyChunk, localAlias?, pq, state: PENDING|VERIFIED, verifiedAt
     fun setPairingMode(on: Boolean)            // OFF = inbound requests auto-rejected before surfacing
-    val pairing: SharedFlow<PairingEvent>      // PeerFound | SasReady(code: 3x3 digits) | Verified | Rejected | Failed
+    val pairing: SharedFlow<PairingEvent>      // PeerFound | SasReady(code: 6 decimal digits, shown 3+3) | Verified | Rejected | Failed
     fun beginExchange(peer: PeerId)
     fun confirmSasMatch(); fun rejectSasMismatch()   // reject discards keys; nothing persists
     fun setAlias(id: ContactId, alias: String) // local-only; never serialized into any wire message

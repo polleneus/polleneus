@@ -201,14 +201,17 @@ final class MockMeshController: MeshController {
 
     // MARK: contacts & trust
 
-    // The pending-ceremony tasks are stored and cancelled on mode-off and on panic — an event
-    // scheduled while pairing was on must never surface after it is off ("OFF = rejected
-    // automatically, before surfacing"). The Android mock lacks this cancellation (its delayed
-    // peerFound survives setPairingMode(false)) — a beneficial divergence, raised with the PR.
+    // BOTH pending-ceremony tasks (intro and exchange) are cancelled on mode-off and on panic,
+    // and both re-check pairingMode before emitting — an event scheduled while pairing was on
+    // must never surface after it is off ("OFF = rejected automatically, before surfacing").
+    // The Android mock lacks this cancellation (its delayed events survive
+    // setPairingMode(false)) — a beneficial divergence, raised with the PR.
     func setPairingMode(on: Bool) {
         pairingMode = on
         pairingIntro?.cancel()
         pairingIntro = nil
+        exchange?.cancel()
+        exchange = nil
         guard on else { return }
         pairingIntro = Task { [weak self] in
             guard let self else { return }
@@ -223,7 +226,7 @@ final class MockMeshController: MeshController {
         exchange = Task { [weak self] in
             guard let self else { return }
             await self.wait(1_200)
-            if Task.isCancelled { return }
+            guard self.pairingMode, !Task.isCancelled else { return }
             // SAS: 6 decimal digits shown 3+3 (design system §5; spec-fix issue #70)
             self.emitPairing(.sasReady(code: "417 902"))
         }

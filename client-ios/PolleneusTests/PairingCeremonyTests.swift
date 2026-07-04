@@ -33,6 +33,14 @@ struct PairingCeremonyTests {
         #expect(c.stage == .sas(code: "417 902", peerKey: "R4TN-88KV-2Q1P"))
     }
 
+    @Test func sasReadyBeforeAnyPeerFoundIsIgnored() {
+        // defense in depth: a stale exchange event must not open the SAS compare on a
+        // ceremony that never found a peer (see the mock's cancellation guarantees too)
+        var c = PairingCeremony()
+        c.handle(.sasReady(code: "417 902"))
+        #expect(c.stage == .searching)
+    }
+
     @Test func verifiedRejectedAndFailedMapDirectly() {
         var c = PairingCeremony()
         let contact = Contact(id: "c9", keyChunk: "R4TN-88KV-2Q1P", alias: nil, pq: true,

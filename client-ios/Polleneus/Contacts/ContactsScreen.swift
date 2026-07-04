@@ -90,8 +90,9 @@ struct ContactsScreen: View {
             case (.verified, true): TrustBadge(kind: .pq)
             case (.verified, false): TrustBadge(kind: .classical)
             }
-            Spacer().frame(width: 12)
-            Chevron()
+            // no chevron (divergence from Android, which renders one that navigates nowhere):
+            // no contact-detail screen exists in the I2 ladder — a dead affordance would be a
+            // false one; the chevron returns with the detail screen (the forget/alias surface)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 15)

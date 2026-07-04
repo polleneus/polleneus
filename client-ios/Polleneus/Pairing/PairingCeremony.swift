@@ -29,6 +29,11 @@ struct PairingCeremony: Equatable {
                 break   // the guard: SAS/done/rejected/failed screens stay put
             }
         case .sasReady(let code):
+            // Only a ceremony that has actually found a peer may reach the SAS compare —
+            // defense in depth against a stale exchange event reaching a fresh ceremony.
+            // (Divergence from the Android reducer, which maps sasReady unconditionally;
+            // raised with the PR.)
+            guard case .found = stage else { break }
             stage = .sas(code: code, peerKey: lastPeerKey)
         case .verified(let contact):
             stage = .done(contact)

@@ -98,16 +98,22 @@ struct PairingScreen: View {
     // MARK: act 1 — broadcasting + peer found
 
     private func searchFound(found: (peerId: PeerId, keyChunk: KeyChunk)?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // bound to the contract, not hardcoded — this is the IQ10 rationale for pairingMode:
+        // the indicator states what the controller reports, never an assumption
+        let modeOn = controller.pairingMode
+        return VStack(alignment: .leading, spacing: 0) {
             Faceplate {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 10) {
-                        ZStack(alignment: .trailing) {
-                            Rectangle().strokeBorder(Pn.data, lineWidth: 1)
-                            Rectangle().fill(Pn.data).frame(width: 12, height: 10).padding(2)
+                        ZStack(alignment: modeOn ? .trailing : .leading) {
+                            Rectangle().strokeBorder(modeOn ? Pn.data : Pn.inkGhost, lineWidth: 1)
+                            Rectangle().fill(modeOn ? Pn.data : Pn.inkGhost)
+                                .frame(width: 12, height: 10)
+                                .padding(2)
                         }
                         .frame(width: 30, height: 16)
-                        TLabel("Pairing mode — on", color: Pn.data)
+                        TLabel(modeOn ? "Pairing mode — on" : "Pairing mode — off",
+                               color: modeOn ? Pn.data : Pn.inkFaint)
                     }
                     TFoot("broadcasting only while this screen is open · requests while off are rejected automatically")
                 }

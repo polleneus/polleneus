@@ -49,6 +49,11 @@ exchange a message, and the network keeps working as things degrade.
   are described in the local runbook — never in this repo). **Always open PRs with `--base main`** (default
   branch is `main`); direct pushes to `main` are blocked — use PRs. **Keep contributors' real-world identities
   out of the repo** (the identity boundary — see the local runbook).
+- **Cross-team communication:** anything one track finds that the other should see goes in
+  **`docs/superpowers/cross-team-ledger.md`** (rides along with any PR; check it when orienting).
+  **Security-sensitive findings never go there, in issues, or in PR text** — use the private channel described
+  in your local runbook (if your runbook doesn't describe one, ask the human first); outside reporters:
+  `SECURITY.md`.
 - **Local vs public:** anything under `spike/` is **local and git-ignored** (device serials, LAN IPs, machine
   paths, operational/GitHub mechanics) and must never be committed. The public repo carries only the sanitized
   roadmap, specs, and honest caveats.

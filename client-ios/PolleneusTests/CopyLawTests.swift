@@ -50,6 +50,10 @@ struct CopyLawTests {
         (file: "ContactsScreen.swift", phrase: "no online/offline dots"),
         // compose release button — negation of the promise, per design system §5
         (file: "ComposeScreen.swift", phrase: "no delivery promise"),
+        // onboarding deal row — the §3 must-disclose "no invisible mode" (honest negation)
+        (file: "OnboardingFlow.swift", phrase: "There is no invisible mode."),
+        // what-this-protects: delivery is DISCLOSED as not-protected (the B3 not-protected row)
+        (file: "WhatThisProtectsScreen.swift", phrase: "Delivery"),
         // ("not delivery proof" for the local pickup-hint label lands with that hint — I4/real
         //  transport; an allowlist entry never precedes the copy that earns it.)
     ]
@@ -84,10 +88,9 @@ struct CopyLawTests {
     }
 
     @Test func northStarWordingIsSingleSourced() throws {
-        // "Quote it, not paraphrase it" (design system §5): the canonical sentence may live in
-        // exactly one place. I1 form: zero occurrences pass (no onboarding exists yet) but the
-        // only permitted location is pinned; I2 tightens this to require exactly-once, mirroring
-        // Android's gate, when OnboardingFlow.swift lands.
+        // "Quote it, not paraphrase it" (design system §5): the canonical sentence lives in
+        // exactly one file — HonestyComponents.swift's NorthStar — and both onboarding and
+        // what-this-protects render it by calling that component (I2c tightening).
         let root = Self.sourceRoot()
         try #require(FileManager.default.fileExists(atPath: root.path))
         let files = try Self.swiftFiles(under: root)
@@ -97,8 +100,8 @@ struct CopyLawTests {
             .filter { try String(contentsOf: $0, encoding: .utf8)
                 .contains("What you say, and who you say it to, are hidden.") }
             .map(\.lastPathComponent)
-        #expect(hits.isEmpty || hits == ["OnboardingFlow.swift"],
-                "the canonical north-star sentence must live in OnboardingFlow.swift and nowhere else (found: \(hits))")
+        #expect(hits == ["HonestyComponents.swift"],
+                "the canonical north-star sentence must live only in HonestyComponents.swift (found: \(hits))")
     }
 
     // MARK: - mechanics (mirrors the Kotlin gate's line-based scan, limitations and all)

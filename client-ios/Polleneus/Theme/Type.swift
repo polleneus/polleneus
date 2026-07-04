@@ -41,6 +41,11 @@ enum PnFont {
         static let holdSub: CGFloat = 8       // panic strip sub-line
         static let unit: CGFloat = 10         // BigNum unit word
         static let tileProse: CGFloat = 13    // context-tile prose (§3 body is 14.5)
+        // §3 in-band + Android-parity additions (I2a):
+        static let statusCompact: CGFloat = 21  // ceremony result titles (§3 band is 21–23)
+        static let rowTitle: CGFloat = 12.5     // contact-row title (Android 12.5sp)
+        static let emptyTitle: CGFloat = 16     // empty-state headline (Android 16sp)
+        static let badge: CGFloat = 8           // trust badges (Android 8sp)
     }
 
     static func mono(_ size: CGFloat, _ weight: Mono = .regular) -> Font {

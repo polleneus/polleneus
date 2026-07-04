@@ -134,6 +134,16 @@ struct MeshContractTests {
         #expect(event == nil, "a ceremony event surfaced after NOTHING STORED: \(String(describing: event))")
     }
 
+    @MainActor @Test func pairingModeOffCancelsAnInFlightExchange() async {
+        let c = MockMeshController(timeScale: 0.01)
+        c.setPairingMode(on: true)
+        c.beginExchange(peer: "p1")          // sasReady scheduled (~12 ms compressed)
+        let stream = c.pairing               // subscribed BEFORE mode-off: catches any late emit
+        c.setPairingMode(on: false)          // leaving the screen
+        let event = await firstEvent(from: stream, timeout: 0.5)
+        #expect(event == nil, "an exchange event surfaced after pairing mode went off: \(String(describing: event))")
+    }
+
     @MainActor @Test func degradedPresetStatesTheTruth() {
         let c = MockMeshController(scenario: .degraded(.bleUnsupported))   // IQ3 rule: mock uses it
         c.start()

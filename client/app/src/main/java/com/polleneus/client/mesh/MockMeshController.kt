@@ -159,8 +159,9 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     }
 
     override fun setAlias(contactId: String, alias: String) {
+        val a = alias.takeIf { it.isNotBlank() }   // match ContactStore: a blank alias clears it (→ null)
         _contacts.value = _contacts.value.map {
-            if (it.id == contactId) it.copy(alias = alias) else it
+            if (it.id == contactId) it.copy(alias = a) else it
         }
     }
 

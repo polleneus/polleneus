@@ -1,6 +1,5 @@
 package com.polleneus.client.ui.contacts
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.polleneus.client.mesh.MeshController
 import com.polleneus.client.mesh.TrustState
+import com.polleneus.client.ui.components.BackChevron
 import com.polleneus.client.ui.components.BadgeKind
 import com.polleneus.client.ui.components.Faceplate
 import com.polleneus.client.ui.components.HDivider
@@ -71,14 +71,13 @@ fun ContactDetailScreen(controller: MeshController, contactId: String, onBack: (
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            BackChevron(onClick = onBack)
+            Spacer(Modifier.width(10.dp))
             BasicText(
-                "‹ contacts",
-                modifier = Modifier
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                "CONTACT",
                 style = TextStyle(
-                    fontFamily = MartianMono, fontSize = 12.sp, fontWeight = FontWeight.W500,
-                    letterSpacing = 0.06.em, color = Pn.Accent,
+                    fontFamily = MartianMono, fontSize = 13.sp, fontWeight = FontWeight.W700,
+                    letterSpacing = 0.14.em, color = Pn.Ink,
                 ),
             )
             Spacer(Modifier.weight(1f))

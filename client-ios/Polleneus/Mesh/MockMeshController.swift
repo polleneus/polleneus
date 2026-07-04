@@ -133,6 +133,11 @@ final class MockMeshController: MeshController {
     func start() {
         guard !running else { return }
         running = true
+        // Re-mint identity after a wipe: panic zeroes the key, and "start fresh" re-onboards —
+        // the identity step's "this phone just made its own key" must show a real key. The real
+        // I3 controller mints in a keystore before the gate (Android's `ensureIdentity`); the
+        // mock does it here (a fixed fresh key keeps the review path deterministic).
+        if deviceKey.isEmpty { deviceKey = "F3RS-H0PK-8NQ2" }
         switch scenario {
         case .paused:
             meshState = .paused

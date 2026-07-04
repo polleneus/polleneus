@@ -64,7 +64,9 @@ private fun Modifier.dashedBorder(color: Color): Modifier = drawBehind {
         color = color,
         style = Stroke(
             width = 1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+            // CT-9: dash lengths in dp, not raw px — otherwise the dash is density-dependent
+            // (matches iOS points; the width above was already dp-scaled).
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
         ),
     )
 }

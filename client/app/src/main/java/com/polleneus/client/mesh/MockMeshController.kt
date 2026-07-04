@@ -42,7 +42,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
 
     private val _contacts = MutableStateFlow(
         listOf(
-            Contact("c1", "K7QD-M2XV-94RA", "Ash", pq = true, state = TrustState.VERIFIED,
+            // CT-6: a distinct key chunk — c1 must not share the device's own key (line ~38).
+            Contact("c1", "T3KA-9F2M-QX7D", "Ash", pq = true, state = TrustState.VERIFIED,
                 verifiedAt = now.minus(Duration.ofDays(4))),
             Contact("c2", "T8VN-4KQJ-77CD", "Mira", pq = true, state = TrustState.VERIFIED,
                 verifiedAt = now.minus(Duration.ofDays(7))),
@@ -87,6 +88,10 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     private var script: Job? = null
+    // CT-5: the live pairing ceremony's pending emission — cancelled on mode-off so no stale
+    // event (a delayed PeerFound / SasReady) survives setPairingMode(false). (Same class as the
+    // iOS stale-sasReady leak fixed in #83.)
+    private var pairingJob: Job? = null
 
     override fun start() {
         if (script != null) return
@@ -122,14 +127,16 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
 
     override fun setPairingMode(on: Boolean) {
         _pairingMode.value = on
-        if (on) scope.launch {
+        pairingJob?.cancel()                       // CT-5: drop any pending emission on mode change
+        pairingJob = if (on) scope.launch {
             delay(3_000)
             _pairing.emit(PairingEvent.PeerFound("p1", "R4TN-88KV-2Q1P"))
-        }
+        } else null
     }
 
     override fun beginExchange(peerId: String) {
-        scope.launch {
+        pairingJob?.cancel()
+        pairingJob = scope.launch {
             delay(1_200)
             // real SAS = 6 decimal digits (Crypto.sasOverBundles), shown 3+3
             _pairing.emit(PairingEvent.SasReady("417 902"))

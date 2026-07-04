@@ -70,9 +70,14 @@ ordinary utility register — see §6 (discreet mode).
 }
 ```
 
-**Type scale (mono unless noted):** 8.5px honest captions (`t-foot`) · 9px labels (500,
-tracking .16em, uppercase) · 10.5px buttons/row titles · 14.5px key codes / body (Archivo) ·
-21–23px status words (700) · 30px data numerals (300) · 40px SAS code (300).
+**Type scale (mono unless noted) — the canonical steps both clients build to.** CT-2 (2026-07-04):
+the sizes previously carried as per-platform "exceptions" (iOS tokens, Android Home/ceremony) are
+folded in here as canonical, not exceptions — the scale describes what the design actually needs:
+8–8.5px honest captions (`t-foot`) · 9–9.5px labels (500, tracking .16em, uppercase) · 10–10.5px
+buttons/row titles · 12–13.5px secondary body / dense rows (**13px is the workhorse body size**) ·
+14–16px key codes / primary body (Archivo) · 19–23px status words (700) · 25–34px data numerals /
+SAS code (300). (Both platforms build to these; convergence toward fewer discrete steps is tracked
+polish, not a blocker.)
 
 **Semantic triad law (non-negotiable):** orange = *needs your attention* (pending contacts,
 unread, active nav, armed states). Teal = *verified / healthy / live* (SAS confirm, verified

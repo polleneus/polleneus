@@ -36,6 +36,8 @@ import com.polleneus.client.ui.theme.Pn
 /**
  * Destructive = hold (design system §4/§7): nothing destructive happens on a tap, anywhere.
  * The track fills linearly over 2s; releasing early drains it back at 2x. Completion = commit.
+ * Contract (CT-3): the control **re-arms once the drain returns to zero** — it is not a one-shot
+ * latch — so a screen may reuse it after a completed-then-released hold (matches iOS).
  */
 @Composable
 fun HoldToConfirm(
@@ -55,7 +57,7 @@ fun HoldToConfirm(
             if (pressing) {
                 if (progress >= 1f) break
             } else {
-                if (progress <= 0f) break
+                if (progress <= 0f) { fired = false; break }   // CT-3: re-arm after a full drain (matches iOS)
             }
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f

@@ -183,6 +183,8 @@ class MockMeshController(private val scope: CoroutineScope) : MeshController {
 
     override fun panicWipe() {
         pause()
+        _pairingMode.value = false                  // CT-4: panic ends pairing mode...
+        pairingJob?.cancel(); pairingJob = null     // ...and drops any pending ceremony emission
         _contacts.value = emptyList()
         _inbox.value = emptyList()
         _carrying.value = 0

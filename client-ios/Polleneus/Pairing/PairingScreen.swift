@@ -181,7 +181,7 @@ struct PairingScreen: View {
                     }
                     .padding(.top, 22)
                     .padding(.bottom, 16)
-                    TFoot("same code on both screens = no one is standing in the middle")
+                    TFoot("same code on both screens = almost certainly no one in the middle")
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.init(top: 16, leading: 14, bottom: 22, trailing: 14))

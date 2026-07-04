@@ -22,10 +22,10 @@ enum PnFont {
         case bold = "Archivo-Bold"
     }
 
-    /// The §3 type scale, transcribed (ID4) — roles, not raw numbers. The named exceptions
-    /// mirror sizes the shipped Android client uses that are not on the §3 scale; each is
-    /// greppable here, and whether they fold into the scale is a cross-team design question
-    /// raised with the I1b PR (alongside the TFoot casing divergence).
+    /// The §3 type scale, transcribed (ID4) — roles, not raw numbers. CT-2 RATIFIED
+    /// (2026-07-04, #89): §3 was folded to the real steps both clients build to, so these are
+    /// now the canonical steps, not exceptions (13px = the workhorse body size; SAS in the
+    /// 25–34px data-numeral band). Convergence toward fewer discrete steps is tracked polish.
     enum Scale {
         static let foot: CGFloat = 8.5        // honest captions
         static let label: CGFloat = 9         // uppercase labels
@@ -33,15 +33,14 @@ enum PnFont {
         static let body: CGFloat = 14.5       // key codes / body
         static let status: CGFloat = 23       // status words (21–23 band)
         static let numeral: CGFloat = 30      // data numerals
-        static let sas: CGFloat = 40          // SAS code
-        // named exceptions (Android-parity sizes, off the §3 scale):
+        static let sas: CGFloat = 34          // SAS code (data-numeral band, §5; CT-2 canonical 34)
         static let wordmark: CGFloat = 13     // "POLLENEUS" app row
         static let stripLabel: CGFloat = 9.5  // pause/resume strip
         static let holdTitle: CGFloat = 12    // panic strip title
         static let holdSub: CGFloat = 8       // panic strip sub-line
         static let unit: CGFloat = 10         // BigNum unit word
-        static let tileProse: CGFloat = 13    // context-tile prose (§3 body is 14.5)
-        // §3 in-band + Android-parity additions (I2a):
+        static let tileProse: CGFloat = 13    // context-tile prose (§3 workhorse body)
+        // §3 in-band additions (I2a):
         static let statusCompact: CGFloat = 21  // ceremony result titles (§3 band is 21–23)
         static let rowTitle: CGFloat = 12.5     // contact-row title (Android 12.5sp)
         static let emptyTitle: CGFloat = 16     // empty-state headline (Android 16sp)

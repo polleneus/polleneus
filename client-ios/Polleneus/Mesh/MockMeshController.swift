@@ -52,7 +52,7 @@ final class MockMeshController: MeshController {
     private(set) var carryingCount = 0
     private(set) var deviceKey: KeyChunk = "K7QD-M2XV-94RA"
     private(set) var contacts: [Contact]
-    private(set) var pairingMode = false          // PROPOSED — IQ10
+    private(set) var pairingMode = false          // RATIFIED — CT-7/IQ10
     private(set) var inbox: [Message]
     /// V5 pins 255 UTF-8 bytes; wire-protocol v1 owns the real value — I3 binds it.
     private(set) var maxPlaintextBytes = 255

@@ -13,6 +13,15 @@ struct ContactsScreen: View {
             ContactDetailScreen(controller: controller, contactId: id, onBack: { openContactId = nil })
         } else {
             list
+                #if DEBUG
+                // review harness: PN_UI=contact-detail opens the first contact's detail
+                .onAppear {
+                    if openContactId == nil,
+                       ProcessInfo.processInfo.environment["PN_UI"] == "contact-detail" {
+                        openContactId = controller.contacts.first?.id
+                    }
+                }
+                #endif
         }
     }
 

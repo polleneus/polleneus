@@ -45,7 +45,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun ContactsScreen(controller: MeshController, onOpenPairing: () -> Unit) {
+fun ContactsScreen(
+    controller: MeshController,
+    onOpenPairing: () -> Unit,
+    onOpenContact: (String) -> Unit,
+) {
     val contacts by controller.contacts.collectAsState()
     val verified = contacts.filter { it.state == TrustState.VERIFIED }
     val pending = contacts.filter { it.state == TrustState.PENDING }
@@ -88,7 +92,7 @@ fun ContactsScreen(controller: MeshController, onOpenPairing: () -> Unit) {
             Faceplate {
                 verified.forEachIndexed { i, c ->
                     if (i > 0) HDivider()
-                    ContactRow(c)
+                    ContactRow(c, onClick = { onOpenContact(c.id) })
                 }
             }
         }
@@ -103,7 +107,7 @@ fun ContactsScreen(controller: MeshController, onOpenPairing: () -> Unit) {
             Faceplate(borderColor = Pn.Accent.copy(alpha = 0.25f)) {
                 pending.forEachIndexed { i, c ->
                     if (i > 0) HDivider()
-                    ContactRow(c)
+                    ContactRow(c, onClick = { onOpenContact(c.id) })
                 }
             }
         }
@@ -118,10 +122,12 @@ fun ContactsScreen(controller: MeshController, onOpenPairing: () -> Unit) {
 }
 
 @Composable
-private fun ContactRow(c: Contact) {
+private fun ContactRow(c: Contact, onClick: () -> Unit) {
     val fmt = remember { DateTimeFormatter.ofPattern("MM-dd").withZone(ZoneId.systemDefault()) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth()
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

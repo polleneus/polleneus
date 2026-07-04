@@ -48,8 +48,8 @@ struct Message: Equatable, Sendable, Identifiable {
     let body: String
     let receivedAt: Date
     let fadesAt: Date
-    /// PROPOSED — IQ10. Local fact for the unread marker; named to stay receipt-free:
-    /// nothing leaves the device.
+    /// Local fact for the unread marker; named to stay receipt-free: nothing leaves the
+    /// device. (RATIFIED — CT-7/IQ10, kickoff §4 amended 2026-07-04.)
     var openedLocally: Bool
 }
 
@@ -118,8 +118,7 @@ protocol MeshController: AnyObject, Observable {
     var contacts: [Contact] { get }
     /// OFF = inbound requests are rejected automatically, before the user ever sees them.
     func setPairingMode(on: Bool)
-    /// PROPOSED — IQ10 (in the Kotlin interface, absent from kickoff §4; the pairing screen's
-    /// toggle state needs it).
+    /// The pairing screen's toggle state (RATIFIED — CT-7/IQ10, kickoff §4 amended 2026-07-04).
     var pairingMode: Bool { get }
     var pairing: AsyncStream<PairingEvent> { get }
     func beginExchange(peer: PeerId)

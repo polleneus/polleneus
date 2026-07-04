@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Root shell: full-bleed instrument ground + the tab rail. Two tabs at I2a — MESSAGES
-/// arrives with I2b (no dead affordances; a tab that opens nothing would be one).
+/// Root shell: full-bleed instrument ground + the tab rail (Mesh · Messages · Contacts).
 enum Tab: String, CaseIterable {
     case mesh = "Mesh"
+    case messages = "Messages"
     case contacts = "Contacts"
 }
 
@@ -12,17 +12,23 @@ struct AppShell: View {
 
     @State private var tab: Tab = .mesh
     @State private var pairingOpen = false
+    @State private var composeOpen = false
 
     init(controller: any MeshController) {
         self.controller = controller
         #if DEBUG
-        // Screenshot/review harness: PN_UI ∈ {contacts, pairing} opens there at launch.
+        // Screenshot/review harness: PN_UI ∈ {contacts, pairing, messages, message-detail, compose}.
         switch ProcessInfo.processInfo.environment["PN_UI"] {
         case "contacts":
             _tab = State(initialValue: .contacts)
         case "pairing":
             _tab = State(initialValue: .contacts)
             _pairingOpen = State(initialValue: true)
+        case "messages", "message-detail":
+            _tab = State(initialValue: .messages)
+        case "compose":
+            _tab = State(initialValue: .messages)
+            _composeOpen = State(initialValue: true)
         default:
             break
         }
@@ -33,19 +39,52 @@ struct AppShell: View {
         ZStack {
             Pn.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                Group {
-                    switch tab {
-                    case .mesh:
-                        HomeView(controller: controller)
-                    case .contacts:
-                        if pairingOpen {
-                            PairingScreen(controller: controller) { pairingOpen = false }
-                        } else {
-                            ContactsScreen(controller: controller) { pairingOpen = true }
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        switch tab {
+                        case .mesh:
+                            HomeView(controller: controller)
+                        case .messages:
+                            if composeOpen {
+                                ComposeScreen(controller: controller) { composeOpen = false }
+                            } else {
+                                MessagesScreen(controller: controller)
+                            }
+                        case .contacts:
+                            if pairingOpen {
+                                PairingScreen(controller: controller) { pairingOpen = false }
+                            } else {
+                                ContactsScreen(controller: controller) { pairingOpen = true }
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    // compose entry — only on the (non-compose) Messages tab
+                    if tab == .messages && !composeOpen {
+                        Button {
+                            composeOpen = true
+                        } label: {
+                            ZStack {
+                                Rectangle().fill(Pn.data)
+                                Canvas { graphics, size in
+                                    let s = min(size.width, size.height)
+                                    var p = Path()
+                                    p.move(to: CGPoint(x: s / 2, y: s * 0.2))
+                                    p.addLine(to: CGPoint(x: s / 2, y: s * 0.8))
+                                    p.move(to: CGPoint(x: s * 0.2, y: s / 2))
+                                    p.addLine(to: CGPoint(x: s * 0.8, y: s / 2))
+                                    graphics.stroke(p, with: .color(Pn.bg), lineWidth: s * 0.09)
+                                }
+                                .frame(width: 22, height: 22)
+                            }
+                            .frame(width: 52, height: 52)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Compose a sealed message")
+                        .padding(20)
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 bottomNav
             }
         }
@@ -65,6 +104,7 @@ struct AppShell: View {
                     Button {
                         tab = t
                         if t != .contacts { pairingOpen = false }
+                        if t != .messages { composeOpen = false }
                     } label: {
                         VStack(spacing: 5) {
                             NavGlyph(tab: t, tint: active ? Pn.accent : Pn.inkGhost)
@@ -111,6 +151,13 @@ private struct NavGlyph: View {
                         with: .color(tint)
                     )
                 }
+            case .messages:
+                var p = Path()
+                p.addRect(CGRect(x: s * 0.14, y: s * 0.23, width: s * 0.72, height: s * 0.54))
+                p.move(to: CGPoint(x: s * 0.14, y: s * 0.32))
+                p.addLine(to: CGPoint(x: s * 0.5, y: s * 0.57))
+                p.addLine(to: CGPoint(x: s * 0.86, y: s * 0.32))
+                graphics.stroke(p, with: .color(tint), lineWidth: line)
             case .contacts:
                 var p = Path()
                 p.addEllipse(in: CGRect(x: s * 0.22, y: s * 0.22, width: s * 0.28, height: s * 0.28))

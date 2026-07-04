@@ -79,7 +79,7 @@ struct ContactsScreen: View {
                     .tracking(PnFont.tracking(0.08, at: PnFont.Scale.rowTitle))
                     .foregroundStyle(contact.alias != nil ? Pn.ink : Pn.inkFaint)
                 if contact.state == .verified {
-                    TFoot("\(contact.keyChunk) · verified \(contact.verifiedAt.map(Self.mmdd) ?? "—")")
+                    TFoot("\(contact.keyChunk) · verified \(contact.verifiedAt.map(PnFormat.mmdd) ?? "—")")
                 } else {
                     TFoot("compare codes in person to finish", color: Pn.accent)
                 }
@@ -123,9 +123,4 @@ struct ContactsScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// "06-28"-style date (§6 formats), computed like Home's hhmm — no DateFormatter.
-    private static func mmdd(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.month, .day], from: date)
-        return String(format: "%02d-%02d", parts.month ?? 0, parts.day ?? 0)
-    }
 }

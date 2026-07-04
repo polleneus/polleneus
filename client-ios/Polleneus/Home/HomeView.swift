@@ -293,19 +293,12 @@ struct HomeView: View {
             (at, "\(count) sealed message\(count == 1 ? "" : "s") faded (lifetime over)")
         }
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(Self.hhmm(at))
+            Text(PnFormat.hhmm(at))
                 .font(PnFont.mono(PnFont.Scale.foot))
                 .tracking(PnFont.tracking(0.08, at: PnFont.Scale.foot))
                 .foregroundStyle(Pn.inkDim)
             TFoot(text, color: Pn.inkFaint)
         }
         .padding(.vertical, 3)
-    }
-
-    /// 24h device-clock time (§6 formats) — computed, not DateFormatter (not Sendable under
-    /// strict concurrency), and locale-independent by construction.
-    private static func hhmm(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 }

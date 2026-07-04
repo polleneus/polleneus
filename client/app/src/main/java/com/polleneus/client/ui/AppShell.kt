@@ -44,6 +44,7 @@ import com.polleneus.client.service.MeshService
 import com.polleneus.client.system.Perms
 import com.polleneus.client.ui.components.TFoot
 import com.polleneus.client.ui.components.TLabel
+import com.polleneus.client.ui.contacts.ContactDetailScreen
 import com.polleneus.client.ui.contacts.ContactsScreen
 import com.polleneus.client.ui.home.HomeScreen
 import com.polleneus.client.ui.honesty.WhatThisProtectsScreen
@@ -157,6 +158,7 @@ private fun MainTabs(controller: MeshController, onOpenSettings: () -> Unit, onP
 
     var pairingOpen by remember { mutableStateOf(false) }
     var composeOpen by remember { mutableStateOf(false) }
+    var detailContactId by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -169,10 +171,20 @@ private fun MainTabs(controller: MeshController, onOpenSettings: () -> Unit, onP
                         MessagesScreen(controller)
                     }
                 Tab.CONTACTS ->
-                    if (pairingOpen) {
-                        PairingScreen(controller, onClose = { pairingOpen = false })
-                    } else {
-                        ContactsScreen(controller, onOpenPairing = { pairingOpen = true })
+                    when {
+                        detailContactId != null ->
+                            ContactDetailScreen(
+                                controller, detailContactId!!,
+                                onBack = { detailContactId = null },
+                            )
+                        pairingOpen ->
+                            PairingScreen(controller, onClose = { pairingOpen = false })
+                        else ->
+                            ContactsScreen(
+                                controller,
+                                onOpenPairing = { pairingOpen = true },
+                                onOpenContact = { detailContactId = it },
+                            )
                     }
             }
             // compose FAB — only on the (non-compose) Messages tab
@@ -185,7 +197,7 @@ private fun MainTabs(controller: MeshController, onOpenSettings: () -> Unit, onP
         }
         BottomNav(tab, onSelect = {
             tab = it
-            if (it != Tab.CONTACTS) pairingOpen = false
+            if (it != Tab.CONTACTS) { pairingOpen = false; detailContactId = null }
             if (it != Tab.MESSAGES) composeOpen = false
         })
     }

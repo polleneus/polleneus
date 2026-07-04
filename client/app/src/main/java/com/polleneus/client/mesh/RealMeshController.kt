@@ -131,7 +131,7 @@ class RealMeshController(
     override fun start() {
         scope.launch(Dispatchers.IO) {
             val id = identityStore.load()               // mint-once; ML-KEM keygen is ms-scale
-            wiped = false                               // CT-12: a fresh identity re-arms the controller
+            wiped = false; contactStore.reinit()        // CT-12: a fresh identity re-arms the controller + store
             _deviceKey.value = IdentityStore.keyChunk(Crypto.contactId(id))
             publishContacts()
             startTransport()
@@ -145,7 +145,7 @@ class RealMeshController(
     fun ensureIdentity() {
         scope.launch(Dispatchers.IO) {
             val id = identityStore.load()
-            wiped = false                               // CT-12: re-onboarding after panic re-arms
+            wiped = false; contactStore.reinit()        // CT-12: re-onboarding after panic re-arms + unseals
             _deviceKey.value = IdentityStore.keyChunk(Crypto.contactId(id))
             publishContacts()
         }

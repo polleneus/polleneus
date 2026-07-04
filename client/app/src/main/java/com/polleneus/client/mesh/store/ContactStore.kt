@@ -40,11 +40,18 @@ class ContactStore(private val ctx: Context, private val vault: Vault) {
     private val lock = Any()
     private var cache: MutableList<Record>? = null
 
+    // CT-12: after panicWipe the store is SEALED — every write is refused under this same lock, so a
+    // ceremony coroutine that races past the controller's advisory `wiped` flag and only then acquires
+    // the lock cannot re-create contacts.dat after NOTHING STORED (putPending is an unconditional
+    // additive write, and Vault.wrap would re-mint a wrap key). Cleared by [reinit] on a fresh identity.
+    private var sealed = false
+
     fun all(): List<Record> = synchronized(lock) { loadLocked().toList() }
 
     /** kc-verified but not yet human-accepted: persisted PENDING. Replaces any prior record for the same id. */
     fun putPending(idHex: String, peerBundle: ByteArray, kPair: ByteArray, pq: Boolean) {
         synchronized(lock) {
+            if (sealed) { Log.w(TAG, "putPending refused — store sealed after panic"); return }
             val l = loadLocked()
             l.removeAll { it.idHex == idHex }
             l.add(Record(idHex, peerBundle, kPair, pq, verified = false, alias = null, verifiedAt = null))
@@ -55,6 +62,7 @@ class ContactStore(private val ctx: Context, private val vault: Vault) {
 
     /** The human tapped "It matches" — the only path to sendable. */
     fun verify(idHex: String): Record? = synchronized(lock) {
+        if (sealed) return null
         val l = loadLocked()
         val i = l.indexOfFirst { it.idHex == idHex }
         if (i < 0) return null
@@ -66,6 +74,7 @@ class ContactStore(private val ctx: Context, private val vault: Vault) {
 
     fun setAlias(idHex: String, alias: String?) {
         synchronized(lock) {
+            if (sealed) return
             val l = loadLocked()
             val i = l.indexOfFirst { it.idHex == idHex }
             if (i < 0) return
@@ -84,6 +93,7 @@ class ContactStore(private val ctx: Context, private val vault: Vault) {
 
     fun panicWipe() {
         synchronized(lock) {
+            sealed = true                    // CT-12: refuse all further writes until reinit()
             cache = mutableListOf()
             val f = File(ctx.filesDir, FILE)
             if (f.exists()) {
@@ -95,6 +105,14 @@ class ContactStore(private val ctx: Context, private val vault: Vault) {
                 f.delete()
             }
             Log.w(TAG, "contacts wiped (local erase)")
+        }
+    }
+
+    /** CT-12: lift the post-panic write seal once a fresh identity is (re-)established. No-op in
+     *  a normal session (never sealed); after panic it re-arms writes and forces a re-read. */
+    fun reinit() {
+        synchronized(lock) {
+            if (sealed) { sealed = false; cache = null }
         }
     }
 

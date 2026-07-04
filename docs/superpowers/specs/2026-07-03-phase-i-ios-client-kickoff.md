@@ -102,9 +102,10 @@ multi-device; group chat.
 - **ID3 — Port semantics, not code.** The Kotlin in `client/` is **reference, not specification** (bootstrap-
   discipline; specs are normative, the other team's code is not). Contract semantics come from kickoff-spec §4
   as amended (DEGRADED, V3) — where Android code and spec disagree, that is a GitHub question, not a silent
-  call. Two such divergences found on day one are raised as a question, not silently resolved: the Kotlin
-  interface carries `pairingMode: StateFlow<Boolean>` and `Message.openedLocally`, neither of which appears in
-  kickoff-spec §4 (IQ10) — and the UI-facing need is real (the pairing-mode toggle state and the unread marker).
+  call. Two such divergences found on day one were raised as a question, not silently resolved: the Kotlin
+  interface carries `pairingMode: StateFlow<Boolean>` and `Message.openedLocally`, neither of which appeared in
+  kickoff-spec §4 (IQ10) — the UI-facing need is real (the pairing-mode toggle state and the unread marker).
+  **RESOLVED 2026-07-04 (CT-7): §4 amended to accept both** (both are local + receipt-free; iOS binds to them).
 - **ID4 — Design tokens ported once, from the spec.** §3 of the design system is transcribed into a single Swift
   tokens file (colors, type scale, spacing, radius 0, motion constants). Martian Mono + Archivo are **bundled
   in-app** (both SIL OFL 1.1; the OFL license texts ship in-app and in `client-ios/`, not just in the repo;
@@ -159,8 +160,7 @@ protocol MeshController: AnyObject, Observable {
     // contacts & trust (same state machine; SAS = 6 decimal digits, shown 3+3 — see the day-one spec-fix issue)
     var contacts: [Contact] { get }               // keyChunk, localAlias?, pq, state: .pending|.verified, verifiedAt
     func setPairingMode(on: Bool)                 // OFF = inbound requests auto-rejected before surfacing
-    var pairingMode: Bool { get }                 /* PROPOSED — IQ10 (in the Kotlin interface, absent from kickoff §4;
-                                                     the pairing screen's toggle state needs it) */
+    var pairingMode: Bool { get }                 // the pairing screen's toggle state (RATIFIED — CT-7/IQ10, 2026-07-04)
     var pairing: AsyncStream<PairingEvent> { get }// .peerFound | .sasReady(code) | .verified | .rejected | .failed
     func beginExchange(peer: PeerId)
     func confirmSasMatch(); func rejectSasMismatch()  // reject discards keys; nothing persists
@@ -169,7 +169,7 @@ protocol MeshController: AnyObject, Observable {
 
     // messages
     var inbox: [Message] { get }                  // sender: .verifiedContact(id) | .unproven; body; receivedAt; fadesAt
-                                                  //   (+ openedLocally /* PROPOSED — IQ10: the unread marker */)
+                                                  //   + openedLocally: local, receipt-free unread marker (RATIFIED — CT-7/IQ10)
     func send(to: ContactId, body: Data, ttl: Duration) async -> ReleaseResult
                                                   // fail-closed: to != .verified -> refused with reason
                                                   // async is a platform deviation, semantics unchanged (ledger #2)
@@ -177,8 +177,8 @@ protocol MeshController: AnyObject, Observable {
     var maxPlaintextBytes: Int { get }            // read from the contract, never hardcoded (255 per V5; mock pins 255)
 
     // panic
-    func panicWipe() async                        // wrap-key-first deletion order; UI owns the two-step ceremony
-                                                  // and awaits completion before showing the wiped state
+    func panicWipe() async                        // wrap-key-first deletion order; ENDS pairing mode (CT-4); UI owns
+                                                  // the two-step ceremony, awaits completion before the wiped state
 }
 ```
 
@@ -322,7 +322,7 @@ pairs with its limit in the same breath") and the no-stealth-claim rule (the And
 | IQ7 | Interop test protocol for I5 (who drives, what's recorded, pass criteria) | both tracks, at I4 exit | drafted before I5 starts |
 | IQ8 | **Behavioral/timing uniformity (invariant 3):** an iOS node's emissions are bursty foreground sessions — it cannot hold the fixed-rate Poisson mixing floor between sessions, is platform-classifiable by cadence, and its first-emissions map to app-open windows (an attention oracle tightening origination-time inference). Does the §5a wire spec need to specify timing/mixing behavior in addition to byte-uniformity, and what does the foreground-burst pattern concede against the §10 source-estimator? | both tracks + CTO (wire spec) | no iOS anonymity-posture copy claims parity with Android |
 | IQ9 | Dynamic Type: does the token type scale scale, and to what cap? (Affects the I1 tokens file — fixed points vs scaled metrics — not just I5 polish) | design law + CTO | tokens built to allow either |
-| IQ10 | Spec-vs-code divergence found day one (ID3): Kotlin `MeshController` carries `pairingMode: StateFlow<Boolean>` and `Message.openedLocally`; kickoff-spec §4 has neither. The pairing screen needs the toggle state and the inbox needs the unread marker — is the spec amended, or are these Android-internal? | Android track + CTO (GitHub question) | iOS port provisionally includes both, marked PROPOSED, pending the answer |
+| IQ10 | ~~Spec-vs-code divergence found day one (ID3): Kotlin `MeshController` carries `pairingMode: StateFlow<Boolean>` and `Message.openedLocally`; kickoff-spec §4 has neither.~~ **RESOLVED 2026-07-04 (CT-7): §4 amended to accept both** (both local + receipt-free; consistent with the receipt-free normative absence). iOS drops the PROPOSED markers. | Android track + CTO | **amended** |
 
 ## 9. Risks & honest limits
 

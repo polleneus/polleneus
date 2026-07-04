@@ -71,7 +71,10 @@ interface MeshController {
     val maxPlaintextBytes: StateFlow<Int>
 
     // ---- panic ----
-    /** Wrap-key-first deletion order is a contract guarantee (H4). UI owns the two-step ceremony. */
+    /**
+     * Wrap-key-first deletion order is a contract guarantee (H4). UI owns the two-step ceremony.
+     * MUST end pairing mode (CT-4): a ceremony surfacing after "NOTHING STORED" would be a lie.
+     */
     fun panicWipe()
 }
 

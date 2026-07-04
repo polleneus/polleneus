@@ -77,6 +77,10 @@ class RealMeshController(
     override val maxPlaintextBytes: StateFlow<Int> = _maxPlaintext.asStateFlow()
 
     @Volatile private var pendingIdHex: String? = null
+    // CT-12: set the instant panic is triggered so an in-flight ceremony coroutine (a terminal
+    // Verified/Rejected, or onCeremonyEvent) cannot surface an event AFTER the NOTHING STORED state
+    // — the exact CT-4 lie. Reset only when a fresh identity is (re-)established.
+    @Volatile private var wiped = false
 
     private val meshStore = MeshStore()
     @Volatile private var transport: MeshTransport? = null
@@ -127,6 +131,7 @@ class RealMeshController(
     override fun start() {
         scope.launch(Dispatchers.IO) {
             val id = identityStore.load()               // mint-once; ML-KEM keygen is ms-scale
+            wiped = false; contactStore.reinit()        // CT-12: a fresh identity re-arms the controller + store
             _deviceKey.value = IdentityStore.keyChunk(Crypto.contactId(id))
             publishContacts()
             startTransport()
@@ -140,6 +145,7 @@ class RealMeshController(
     fun ensureIdentity() {
         scope.launch(Dispatchers.IO) {
             val id = identityStore.load()
+            wiped = false; contactStore.reinit()        // CT-12: re-onboarding after panic re-arms + unseals
             _deviceKey.value = IdentityStore.keyChunk(Crypto.contactId(id))
             publishContacts()
         }
@@ -258,6 +264,7 @@ class RealMeshController(
 
     private fun onCeremonyEvent(e: MeshTransport.PairEvent) {
         scope.launch {
+            if (wiped) return@launch                    // CT-12: no ceremony event after panic
             when (e) {
                 is MeshTransport.PairEvent.PeerFound -> {
                     val tokenBytes = e.peerToken.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -287,8 +294,10 @@ class RealMeshController(
 
     override fun confirmSasMatch() {
         scope.launch(Dispatchers.IO) {
+            if (wiped) return@launch                        // CT-12
             val id = pendingIdHex ?: return@launch
             val rec = contactStore.verify(id) ?: return@launch
+            if (wiped) return@launch                        // panic may have raced in during verify()
             pendingIdHex = null
             publishContacts()
             _pairing.emit(PairingEvent.Verified(toContact(rec)))
@@ -297,6 +306,7 @@ class RealMeshController(
 
     override fun rejectSasMismatch() {
         scope.launch(Dispatchers.IO) {
+            if (wiped) return@launch                        // CT-12
             pendingIdHex?.let { contactStore.forget(it) }   // discard — nothing about the attempt persists
             pendingIdHex = null
             publishContacts()
@@ -435,6 +445,8 @@ class RealMeshController(
     // ---------------- panic ----------------
 
     override fun panicWipe() {
+        wiped = true            // CT-12: set SYNCHRONOUSLY (before the launch) so a racing ceremony
+                                // coroutine sees it at once — no Verified/Rejected after NOTHING STORED
         scope.launch(Dispatchers.IO) {
             setPairingMode(false)
             synchronized(lifecycleLock) { transport?.stop(); transport = null }

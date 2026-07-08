@@ -3,7 +3,6 @@ package com.polleneus.client.ui.messages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +36,7 @@ import com.polleneus.client.mesh.Sender
 import com.polleneus.client.ui.components.BadgeKind
 import com.polleneus.client.ui.components.Faceplate
 import com.polleneus.client.ui.components.HDivider
+import com.polleneus.client.ui.components.HoldToConfirm
 import com.polleneus.client.ui.components.TFoot
 import com.polleneus.client.ui.components.TLabel
 import com.polleneus.client.ui.components.TrustBadge
@@ -153,7 +153,7 @@ private fun MessageRow(m: Message, contacts: List<Contact>, onClick: () -> Unit)
                 ),
             )
             Spacer(Modifier.height(9.dp))
-            TtlBar(frac, fadeLabel(now, m.fadesAt), urgent = frac < 0.05f)
+            TtlBar(frac, fadeLabel(now, m.fadesAt), urgent = isUrgent(now, m.fadesAt))
         }
     }
 }
@@ -257,8 +257,8 @@ private fun MessageDetail(m: Message, contacts: List<Contact>, onBack: () -> Uni
                     Spacer(Modifier.weight(1f))
                     TtlBar(
                         fadeFraction(m.receivedAt, m.fadesAt, now),
-                        fadeLabel(now, m.fadesAt).removePrefix("fades ").let { "in $it".replace("in in ", "in ") },
-                        urgent = fadeFraction(m.receivedAt, m.fadesAt, now) < 0.05f,
+                        fadesRowLabel(now, m.fadesAt),
+                        urgent = isUrgent(now, m.fadesAt),
                     )
                 }
                 HDivider()
@@ -269,12 +269,12 @@ private fun MessageDetail(m: Message, contacts: List<Contact>, onBack: () -> Uni
         }
 
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.polleneus.client.ui.components.PnButton(
-                "Wipe my copy", com.polleneus.client.ui.components.BtnKind.OUTLINE_DANGER,
-                Modifier.weight(1f), sub = "this phone only", onClick = onWipe,
-            )
-        }
+        // ---- wipe (destructive: hold, never a tap — §4, CT-13) ----
+        HoldToConfirm(
+            text = "Wipe my copy — hold 2s",
+            sub = "this phone only · other phones keep what they carry",
+            onComplete = onWipe,
+        )
         Spacer(Modifier.height(14.dp))
     }
 }

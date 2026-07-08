@@ -46,8 +46,6 @@ class CopyLawTest {
         "OnboardingFlow.kt" to "There is no invisible mode.",
         // compose release button — negation of the promise, per design system §5
         "ComposeScreen.kt" to "no delivery promise",
-        // local-hint label — "not delivery proof" is the §4-permitted phrasing
-        "MessagesScreens.kt" to "not delivery proof",
         // contacts empty state — "presence doesn't exist here" (design system §5)
         "ContactsScreen.kt" to "no online/offline dots",
         // the canonical B3 not-protected row: delivery is disclosed as NOT protected

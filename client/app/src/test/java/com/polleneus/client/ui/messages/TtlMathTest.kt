@@ -49,6 +49,7 @@ class TtlMathTest {
     @Test
     fun `fades row label is the fade label without its prefix`() {
         assertEquals("in 2d 3h", fadesRowLabel(now, now.plus(Duration.ofDays(2).plusHours(3).plusMinutes(1))))
+        assertEquals("in 3h 5m", fadesRowLabel(now, now.plus(Duration.ofHours(3).plusMinutes(5).plusSeconds(30))))
         assertEquals("in 40 min", fadesRowLabel(now, now.plus(Duration.ofMinutes(40))))
     }
 }

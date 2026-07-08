@@ -46,6 +46,21 @@ fun fadeLabel(now: Instant, fadesAt: Instant): String {
     }
 }
 
+/** Detail-row variant of [fadeLabel]: "in 2d 3h" / "in 40 min" / "faded" (the CT-13 expired edge). */
+fun fadesRowLabel(now: Instant, fadesAt: Instant): String {
+    val full = fadeLabel(now, fadesAt)
+    return if (full == "faded") full else "in " + full.removePrefix("fades in ")
+}
+
+/**
+ * The bar goes attention-orange under ~1h remaining — design system §4 states this in
+ * ABSOLUTE time, not a fraction of lifetime (CT-14; converged with iOS `Ttl.isUrgent`).
+ */
+fun isUrgent(now: Instant, fadesAt: Instant): Boolean {
+    val remaining = Duration.between(now, fadesAt)
+    return remaining > Duration.ZERO && remaining < Duration.ofHours(1)
+}
+
 /** Fraction of lifetime remaining, for the burn-down bar. */
 fun fadeFraction(receivedAt: Instant, fadesAt: Instant, now: Instant): Float {
     val total = Duration.between(receivedAt, fadesAt).toMillis().coerceAtLeast(1)
